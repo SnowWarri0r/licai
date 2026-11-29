@@ -169,11 +169,17 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
       z.box = null
       if (!z.text) continue
       const w = W(z.text)
-      z.box = pickSpot([
-        { x: z.x1, y: z.y1 - H - 4 }, { x: z.x1, y: z.y2 + 4 },
-        { x: z.x2 - w, y: z.y1 - H - 4 }, { x: z.x2 - w, y: z.y2 + 4 },
-        { x: z.x2 + 6, y: (z.y1 + z.y2) / 2 - H / 2, cost: 5 }, { x: z.x1 - w - 6, y: (z.y1 + z.y2) / 2 - H / 2, cost: 5 },
-      ], w, H, path, placed, bounds)
+      // 说明框贴着色带的上沿或下沿, 横向在色带范围内外滑动找空处; 离得越远、偏得越多代价越高,
+      // 免得为了躲线跑到很远, 看不出它说的是哪块色带
+      const cands = []
+      for (const dy of [4, 16, 30]) {
+        for (const x of [z.x1, z.x2 - w, (z.x1 + z.x2 - w) / 2, z.x1 - w / 2, z.x2 - w / 2, z.x1 - w + 12, z.x2 - 12]) {
+          const off = Math.max(0, z.x1 - (x + w), x - z.x2)   // 框与色带横向不相交的距离
+          const cost = dy * 3 + off * 2
+          cands.push({ x, y: z.y1 - H - dy, cost }, { x, y: z.y2 + dy, cost })
+        }
+      }
+      z.box = pickSpot(cands, w, H, path, placed, bounds)
       if (z.box) placed.push(z.box)
     }
     for (const l of lines) {
@@ -305,6 +311,14 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
           {overlay.zones.map((z, i) => (
             <div key={`z${i}`} className="absolute rounded-sm" style={{ left: z.x1, top: z.y1, width: Math.max(2, z.x2 - z.x1), height: Math.max(2, z.y2 - z.y1),
               border: `1.5px solid ${MARK_ZONE}`, background: 'rgba(91,141,239,0.12)' }} />
+          ))}
+          {overlay.zones.map((z, i) => z.box && (
+            // 说明框与色带之间的短连线(贴着时长度为 0, 不显示)
+            <svg key={`zc${i}`} className="absolute inset-0" width="100%" height="100%">
+              <line x1={Math.max(z.x1, Math.min(z.box.x + z.box.w / 2, z.x2))} y1={z.box.y > z.y2 ? z.y2 : z.y1}
+                x2={Math.max(z.box.x + 4, Math.min(z.box.x + z.box.w / 2, z.box.x + z.box.w - 4))} y2={z.box.y > z.y2 ? z.box.y : z.box.y + z.box.h}
+                stroke={MARK_ZONE} strokeWidth="1" />
+            </svg>
           ))}
           {overlay.points.map((p, i) => p.box && (
             // 连线: 从点到说明框最近的一角
