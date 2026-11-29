@@ -8,7 +8,7 @@ describe('parseMarks', () => {
     expect(m).toEqual([
       { type: 'line', price: 27.1, label: '当日最高,观察突破后回踩' },
       { type: 'zone', lo: 26.34, hi: 26.45, from: '11:30', to: '13:20', label: '午后上攻前的观察区' },
-      { type: 'point', time: '15:00', price: 26.67, label: '收盘,次日强弱参照' },
+      { type: 'point', role: 'watch', time: '15:00', price: 26.67, label: '收盘,次日强弱参照', sub: '' },
     ])
   })
   it('可省部分与容错', () => {
@@ -36,5 +36,22 @@ describe('parseWidget 分时', () => {
     expect(parseWidget('分时', 'sz123456')).toMatchObject({ code: '123456', date: '', marks: [] })
     expect(parseWidget('分时', '123456|线 27.1').marks).toHaveLength(1)
     expect(parseWidget('分时', '123456|20261202').date).toBe('2026-12-02')
+  })
+})
+
+describe('复盘买卖点', () => {
+  it('卖/买 编号、补充说明、标题', () => {
+    const m = parseMarks('题 12月2日底仓做T复盘;卖 10:09 24.65 反弹受阻｜冲高回落;卖 09:32 24.60 早盘破均价线｜防御减仓;买 09:46 24.10 企稳接回;点 13:13 26.18 涨停观察｜炸板才考虑卖出')
+    expect(m[0]).toEqual({ type: 'title', label: '12月2日底仓做T复盘' })
+    const s1 = m.find(k => k.time === '09:32'), s2 = m.find(k => k.time === '10:09')
+    expect(s1).toMatchObject({ role: 'sell', tag: 'S1', label: '早盘破均价线', sub: '防御减仓' })
+    expect(s2.tag).toBe('S2')
+    expect(m.find(k => k.role === 'buy')).toMatchObject({ tag: 'B1', price: 24.1, sub: '' })
+    expect(m.find(k => k.role === 'watch')).toMatchObject({ sub: '炸板才考虑卖出' })
+    expect(m.find(k => k.role === 'watch').tag).toBeUndefined()
+  })
+  it('组件标记里能识别卖/买/题', () => {
+    const w = parseWidget('分时', '654321|2026-12-02|题 复盘;卖 09:32 早盘破均价线;买 09:46 24.10 企稳接回')
+    expect(w.marks.map(k => k.type)).toEqual(['title', 'point', 'point'])
   })
 })

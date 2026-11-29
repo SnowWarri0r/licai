@@ -1,10 +1,13 @@
-// 分时图上的「关键价位」标注: 问答组件标记里的文字 → 结构化标注。
+// 分时图上的标注: 问答组件标记里的文字 → 结构化标注。
 //
-// 写法(多条用 ; 或 ；分隔, 每条以类型字开头):
-//   线 27.10 当日最高,观察突破后回踩          水平价位线
-//   区 26.34-26.45 11:30-13:20 午后上攻前的观察区   价格带(可选时间段; 不写时段则横贯全天)
-//   点 15:00 26.67 收盘,次日强弱参照          某一时刻的点(价格可省, 省了取该分钟的价)
-// 说明文字可空。解析不了的条目直接跳过, 不影响其余标注与底图。
+// 写法(多条用 ; 或 ；分隔, 每条以类型字开头; 「｜」(全角竖线)后面是补充说明, 显示在第二行):
+//   线 27.10 当日最高,观察突破后回踩                 水平价位线
+//   区 26.19-26.48 13:01-13:30 午后上攻前的整理区       价格带(时段可省, 省了横贯全天)
+//   点 13:13 26.18 涨停观察｜炸板才考虑卖出              观察点(琥珀)
+//   卖 09:32 24.60 早盘破均价线｜防御减仓               复盘卖点(红, 自动编号 S1 S2…)
+//   买 09:46 24.10 企稳接回                           复盘买回点(绿, 自动编号 B1 B2…)
+//   题 12月2日底仓做T复盘                              图的标题
+// 点/卖/买 的价格可省(省了取该分钟的价)。解析不了的条目直接跳过, 不影响其余标注与底图。
 
 const NUM = String.raw`(\d+(?:\.\d+)?)`
 const TIME = String.raw`(\d{1,2}:\d{2})`
@@ -12,10 +15,12 @@ const SEP = String.raw`\s*[-~～–—至]\s*`
 
 const LINE_RE = new RegExp(String.raw`^线\s*${NUM}\s*(.*)$`)
 const ZONE_RE = new RegExp(String.raw`^区\s*${NUM}${SEP}${NUM}(?:\s+${TIME}${SEP}${TIME})?\s*(.*)$`)
-const POINT_RE = new RegExp(String.raw`^点\s*${TIME}(?:\s+${NUM})?\s*(.*)$`)
+const POINT_RE = new RegExp(String.raw`^([点卖买])\s*${TIME}(?:\s+${NUM})?\s*(.*)$`)
+const TITLE_RE = /^题\s*(.+)$/
 
 const label = (s) => String(s || '').replace(/^[\s,，、:：]+/, '').trim()
 const hhmm = (t) => t.padStart(5, '0')
+const ROLE = { 点: 'watch', 卖: 'sell', 买: 'buy' }
 
 export function parseMarks(text) {
   const out = []
@@ -30,14 +35,22 @@ export function parseMarks(text) {
     } else if ((m = s.match(LINE_RE))) {
       out.push({ type: 'line', price: parseFloat(m[1]), label: label(m[2]) })
     } else if ((m = s.match(POINT_RE))) {
-      out.push({ type: 'point', time: hhmm(m[1]), price: m[2] ? parseFloat(m[2]) : null, label: label(m[3]) })
+      const [title, sub = ''] = label(m[4]).split('｜').map(x => x.trim())
+      out.push({ type: 'point', role: ROLE[m[1]], time: hhmm(m[2]), price: m[3] ? parseFloat(m[3]) : null, label: title, sub })
+    } else if ((m = s.match(TITLE_RE))) {
+      out.push({ type: 'title', label: m[1].trim() })
     }
+  }
+  // 卖点、买回点按时间先后编号
+  for (const [role, pre] of [['sell', 'S'], ['buy', 'B']]) {
+    out.filter(k => k.type === 'point' && k.role === role).sort((a, b) => a.time.localeCompare(b.time))
+      .forEach((k, i) => { k.tag = `${pre}${i + 1}` })
   }
   return out
 }
 
 // 组件标记里 | 后的某一段是不是标注(以 线/区/点 开头)
-export const looksLikeMarks = (s) => /^\s*[线区点]\s*\d/.test(String(s || ''))
+export const looksLikeMarks = (s) => /^\s*([线区点卖买]\s*\d|题\s*\S)/.test(String(s || ''))
 
 // 标注涉及的价格范围: 让纵轴把它们都纳入, 价位线在当天高低之外时也看得见
 export function marksPriceRange(marks) {

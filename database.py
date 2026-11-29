@@ -11,7 +11,8 @@ DEFAULT_WATCH_GROUP = "自选"
 
 def resolve_action_time(action: dict) -> str:
     """成交时刻: trade_time(HH:MM, 用户手填)优先; 否则用 created_at(存的是 UTC)转北京
-    时间取 HH:MM:SS。供分时图按真实时刻打 B/S 点。拿不到返回 ""。"""
+    时间取 HH:MM:SS —— 只在录入日就是成交日时才这样推(当场手录的单)。事后批量补录的
+    (交割单对账、改日补记)录入时刻与成交无关, 返回 ""。供分时图按真实时刻打 B/S 点。"""
     tt = (action.get("trade_time") or "").strip()
     if tt:
         return tt
@@ -19,8 +20,11 @@ def resolve_action_time(action: dict) -> str:
     if ca:
         try:
             from datetime import datetime, timedelta
-            dt = datetime.fromisoformat(str(ca).replace("T", " ").split(".")[0])
-            return (dt + timedelta(hours=8)).strftime("%H:%M:%S")
+            bj = datetime.fromisoformat(str(ca).replace("T", " ").split(".")[0]) + timedelta(hours=8)
+            td = str(action.get("trade_date") or "")[:10]
+            if td and bj.strftime("%Y-%m-%d") != td:
+                return ""
+            return bj.strftime("%H:%M:%S")
         except Exception:
             pass
     return ""

@@ -20,6 +20,8 @@ const volColor = (up) => (up ? 'rgba(207,92,92,0.55)' : 'rgba(95,168,108,0.55)')
 
 // 关键价位标注的配色: 价位线红、观察区蓝、关键点琥珀(与买卖点的绿/红区分开)
 const MARK_LINE = '#e06666', MARK_ZONE = '#5b8def', MARK_POINT = '#e8a33d'
+// 点的角色: 观察(琥珀) / 复盘卖点(红) / 复盘买回点(绿)
+const ROLE_COLOR = { watch: MARK_POINT, sell: '#ef5b5b', buy: '#3fbf7f' }
 
 export function MinuteChart({ points, prevClose, actions = [], day, height = 410,
                              session = 'cn', volUnit = '手', tickMode = false,  // eslint-disable-line no-unused-vars
@@ -80,11 +82,6 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
       shape: 'circle',
       text: (g.isBuy ? 'B' : 'S') + (g.n > 1 ? String(g.n) : ''),
     }))
-    // 关键点标注: 落在该分钟上的琥珀圆点(说明文字由覆盖层画)
-    for (const k of marksRef.current || []) {
-      if (k.type !== 'point' || !minIdx.has(k.time)) continue
-      markers.push({ time: minIdx.get(k.time), position: 'inBar', color: MARK_POINT, shape: 'circle', size: 1.4 })
-    }
     markers.sort((x, y) => x.time - y.time)
     if (!markersRef.current) markersRef.current = createSeriesMarkers(price, markers)
     else markersRef.current.setMarkers(markers)
@@ -130,13 +127,22 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
         const p = k.price > 0 ? k.price : rows[i].price
         const x = ts.logicalToCoordinate(i), y = price.priceToCoordinate(p)
         if (x == null || y == null) continue
-        points.push({ x, y, text: k.label ? `${+p.toFixed(3)} ${k.label}` : '' })
+        // 两行说明: 编号+标题 / 时刻 约价 ｜ 补充
+        const head = [k.tag, k.label].filter(Boolean).join(' ')
+        const sub = `${k.time} 约${+p.toFixed(3)}${k.sub ? ' ｜ ' + k.sub : ''}`
+        points.push({ x, y, color: ROLE_COLOR[k.role] || MARK_POINT, head, sub, text: head || sub })
       }
     }
     // 说明框: 用实际字宽算尺寸, 在候选位置里挑压线最少、互不重叠的
     const ctx = (layoutMarks.cv ||= document.createElement('canvas')).getContext('2d')
     ctx.font = '500 11px ui-sans-serif, system-ui, -apple-system, sans-serif'
     const W = (t) => Math.ceil(ctx.measureText(t).width) + 14, H = 20
+    const W2 = (head, sub) => {           // 两行框: 标题 12px 粗体, 第二行 11px
+      ctx.font = '600 12px ui-sans-serif, system-ui, -apple-system, sans-serif'
+      const a = head ? ctx.measureText(head).width : 0
+      ctx.font = '500 11px ui-sans-serif, system-ui, -apple-system, sans-serif'
+      return Math.ceil(Math.max(a, ctx.measureText(sub).width)) + 16
+    }
     const bounds = { w: plotRight, h: plotBottom }
     const path = []
     rows.forEach((r, i) => { const x = ts.logicalToCoordinate(i), y = price.priceToCoordinate(r.price); if (x != null && y != null) path.push({ x, y }) })
@@ -151,17 +157,21 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
     }
     path.length = 0; path.push(...dense)
     // 先占住所有关键点的圆点, 说明框别盖住它们
-    const placed = points.map(p => ({ x: p.x - 7, y: p.y - 7, w: 14, h: 14 }))
+    const placed = points.map(p => ({ x: p.x - 8, y: p.y - 8, w: 16, h: 16 }))
+    placed.push({ x: 0, y: 0, w: 300, h: 20 })   // 左上角的图例/悬浮读数行
     // 先放点与观察区(锚得更死), 再放价位线说明
     for (const p of points) {
       p.box = null
       if (!p.text) continue
-      const w = W(p.text), g = 10
+      const w = W2(p.head, p.sub), g = 18, H = p.head ? 38 : 22
       p.box = pickSpot([
         { x: p.x - w - g, y: p.y - H - g }, { x: p.x + g, y: p.y - H - g },
         { x: p.x - w - g, y: p.y + g }, { x: p.x + g, y: p.y + g },
         { x: p.x - w - g, y: p.y - H / 2, cost: 5 }, { x: p.x + g, y: p.y - H / 2, cost: 5 },
         { x: p.x - w / 2, y: p.y - H - 2 * g, cost: 8 }, { x: p.x - w / 2, y: p.y + 2 * g, cost: 8 },
+        { x: p.x - w - 2 * g, y: p.y - H - 2 * g, cost: 12 }, { x: p.x + 2 * g, y: p.y - H - 2 * g, cost: 12 },
+        { x: p.x - w - 2 * g, y: p.y + 2 * g, cost: 12 }, { x: p.x + 2 * g, y: p.y + 2 * g, cost: 12 },
+        { x: p.x - w / 2, y: p.y + 3.5 * g, cost: 16 }, { x: p.x - w / 2, y: p.y - H - 3.5 * g, cost: 16 },
       ], w, H, path, placed, bounds)
       if (p.box) placed.push(p.box)
     }
@@ -214,6 +224,8 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
       layout: { background: { color: 'transparent' }, textColor: '#9aa0a6', fontSize: 11,
         attributionLogo: false,
         fontFamily: 'ui-sans-serif, system-ui, -apple-system, sans-serif' },
+      // 十字光标落在时间轴上的标签: 序号 → HH:MM(不设的话库会把序号当时间戳显示成 1970 年)
+      localization: { timeFormatter: (t) => { const r = rowsRef.current[t]; return r ? r.time.slice(0, 5) : '' } },
       grid: { vertLines: { color: 'rgba(255,255,255,0.04)' }, horzLines: { color: 'rgba(255,255,255,0.04)' } },
       crosshair: { mode: CrosshairMode.Normal,
         vertLine: { color: 'rgba(200,168,118,0.5)', width: 1, style: 2 },
@@ -320,14 +332,41 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
                 stroke={MARK_ZONE} strokeWidth="1" />
             </svg>
           ))}
-          {overlay.points.map((p, i) => p.box && (
-            // 连线: 从点到说明框最近的一角
-            <svg key={`c${i}`} className="absolute inset-0" width="100%" height="100%">
-              <line x1={p.x} y1={p.y} x2={Math.max(p.box.x, Math.min(p.x, p.box.x + p.box.w))} y2={p.box.y + (p.box.y > p.y ? 0 : p.box.h)}
-                stroke={MARK_POINT} strokeWidth="1" />
-            </svg>
+          <svg className="absolute inset-0" width="100%" height="100%">
+            <defs>
+              {Object.entries(ROLE_COLOR).map(([r, c]) => (
+                <marker key={r} id={`mk-arrow-${r}-${c.slice(1)}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M0,0 L10,5 L0,10 z" fill={c} />
+                </marker>
+              ))}
+            </defs>
+            {overlay.points.map((p, i) => {
+              if (!p.box) return null
+              // 箭头: 从说明框最近的边指向点, 停在圆圈外沿
+              const bx = Math.max(p.box.x, Math.min(p.x, p.box.x + p.box.w))
+              const by = p.box.y > p.y ? p.box.y : p.box.y + p.box.h
+              const d = Math.hypot(p.x - bx, p.y - by) || 1
+              const ex = p.x - (p.x - bx) / d * 8, ey = p.y - (p.y - by) / d * 8
+              const role = Object.keys(ROLE_COLOR).find(r => ROLE_COLOR[r] === p.color) || 'watch'
+              return <line key={`c${i}`} x1={bx} y1={by} x2={ex} y2={ey} stroke={p.color} strokeWidth="1.5"
+                markerEnd={`url(#mk-arrow-${role}-${p.color.slice(1)})`} />
+            })}
+            {overlay.points.map((p, i) => (
+              // 空心圈 + 白心, 区别于实心的真实成交 B/S 点
+              <g key={`r${i}`}>
+                <circle cx={p.x} cy={p.y} r="6.5" fill="none" stroke={p.color} strokeWidth="2" />
+                <circle cx={p.x} cy={p.y} r="2.6" fill="#ffffff" />
+              </g>
+            ))}
+          </svg>
+          {overlay.points.filter(p => p.box && p.text).map((p, i) => (
+            <div key={`pb${i}`} className="absolute whitespace-nowrap rounded px-2 py-[2px] text-text-bright"
+              style={{ left: p.box.x, top: p.box.y, border: `1px solid ${p.color}`, background: 'rgba(17,20,28,0.92)' }}>
+              {p.head && <div className="text-[12px] leading-[17px] font-semibold" style={{ color: p.color }}>{p.head}</div>}
+              <div className="text-[11px] leading-[16px] text-text">{p.sub}</div>
+            </div>
           ))}
-          {[...overlay.zones.map(z => [z, MARK_ZONE]), ...overlay.points.map(p => [p, MARK_POINT]), ...overlay.lines.map(l => [l, MARK_LINE])]
+          {[...overlay.zones.map(z => [z, MARK_ZONE]), ...overlay.lines.map(l => [l, MARK_LINE])]
             .filter(([o]) => o.box && o.text)
             .map(([o, color], i) => (
               <div key={`b${i}`} className="absolute whitespace-nowrap rounded px-1.5 text-[11px] leading-[18px] font-medium text-text-bright"

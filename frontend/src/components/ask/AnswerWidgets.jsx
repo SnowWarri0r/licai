@@ -73,6 +73,13 @@ function MinuteWidget({ code, date = '', marks = [] }) {
   const card = useCard(code)
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
+  const [actions, setActions] = useState([])
+  // 你的真实成交(实心 B/S 点), 与复盘标注的空心圈叠在一起对照。场外/ETF 走资产账本
+  useEffect(() => {
+    if (!card) return
+    const url = card.asset_id ? `/api/assets/${card.asset_id}/actions` : `/api/portfolio/${encodeURIComponent(code)}/actions`
+    fetchJSON(url).then(l => setActions(Array.isArray(l) ? l : (l?.actions || []))).catch(() => setActions([]))
+  }, [card, code])
   useEffect(() => {
     const q = date ? `?date=${encodeURIComponent(date)}` : ''
     fetchJSON(`/api/market/tdx/minute/${encodeURIComponent(code)}${q}`)
@@ -89,11 +96,13 @@ function MinuteWidget({ code, date = '', marks = [] }) {
     : (data?.prev_close_raw || data?.points?.find(p => p.price > 0)?.price || null)
   const name = card?.stock_name || code
   const day = data?.date ? String(data.date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : ''
+  const title = marks.find(k => k.type === 'title')?.label
+  const draw = marks.filter(k => k.type !== 'title')
   return (
-    <Frame title={`${name}(${code}) 分时${day ? ' · ' + day : ''}${marks.length ? ' · 关键价位' : ''}`} code={code}>
+    <Frame title={`${name}(${code}) ${title || '分时'}${day ? ' · ' + day : ''}`} code={code}>
       {err ? <div className="px-3 py-6 text-[12px] text-text-muted">{err}</div>
         : !data || !prevClose ? <div className="px-3 py-6 text-[12px] text-text-muted">加载中…</div>
-          : <MinuteChart points={data.points || []} prevClose={prevClose} day={data.date} height={marks.length ? 320 : 260} marks={marks} />}
+          : <MinuteChart points={data.points || []} prevClose={prevClose} day={data.date} height={draw.length ? Math.min(480, 300 + 24 * draw.filter(k => k.type === 'point').length) : 260} marks={draw} actions={actions} />}
     </Frame>
   )
 }
