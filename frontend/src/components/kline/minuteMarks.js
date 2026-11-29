@@ -46,6 +46,9 @@ export function parseMarks(text) {
     out.filter(k => k.type === 'point' && k.role === role).sort((a, b) => a.time.localeCompare(b.time))
       .forEach((k, i) => { k.tag = `${pre}${i + 1}` })
   }
+  // 观察点用圈号 ① ② …
+  out.filter(k => k.type === 'point' && k.role === 'watch').sort((a, b) => a.time.localeCompare(b.time))
+    .forEach((k, i) => { k.tag = String.fromCharCode(0x2460 + Math.min(i, 19)) })
   return out
 }
 

@@ -102,7 +102,7 @@ function MinuteWidget({ code, date = '', marks = [] }) {
     <Frame title={`${name}(${code}) ${title || '分时'}${day ? ' · ' + day : ''}`} code={code}>
       {err ? <div className="px-3 py-6 text-[12px] text-text-muted">{err}</div>
         : !data || !prevClose ? <div className="px-3 py-6 text-[12px] text-text-muted">加载中…</div>
-          : <MinuteChart points={data.points || []} prevClose={prevClose} day={data.date} height={draw.length ? Math.min(480, 300 + 24 * draw.filter(k => k.type === 'point').length) : 260} marks={draw} actions={actions} />}
+          : <MinuteChart points={data.points || []} prevClose={prevClose} day={data.date} height={draw.length ? 340 : 260} marks={draw} actions={actions} />}
     </Frame>
   )
 }

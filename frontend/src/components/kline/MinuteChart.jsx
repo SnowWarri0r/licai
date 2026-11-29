@@ -42,6 +42,7 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
   const marksRef = useRef(marks)
   const markLinesRef = useRef([])
   const [overlay, setOverlay] = useState(null)   // 标注的像素位置(随缩放/拖动/尺寸变化重算)
+  const [focus, setFocus] = useState(null)       // 鼠标停在哪个点(图上小标签或下方列表行): 只给它弹完整说明
 
   // 买卖点: 同一分钟同方向合成一个标记(B×3), 落到该分钟第一个序号上。从 ref 读, 可被
   // 数据 effect(画完线后)与流水 effect(actions 变了)各自调用, 不重拉数据。
@@ -130,7 +131,7 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
         // 两行说明: 编号+标题 / 时刻 约价 ｜ 补充
         const head = [k.tag, k.label].filter(Boolean).join(' ')
         const sub = `${k.time} 约${+p.toFixed(3)}${k.sub ? ' ｜ ' + k.sub : ''}`
-        points.push({ x, y, color: ROLE_COLOR[k.role] || MARK_POINT, head, sub, text: head || sub })
+        points.push({ x, y, color: ROLE_COLOR[k.role] || MARK_POINT, tag: k.tag || '', head, sub, text: head || sub })
       }
     }
     // 说明框: 用实际字宽算尺寸, 在候选位置里挑压线最少、互不重叠的
@@ -159,7 +160,19 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
     // 先占住所有关键点的圆点, 说明框别盖住它们
     const placed = points.map(p => ({ x: p.x - 8, y: p.y - 8, w: 16, h: 16 }))
     placed.push({ x: 0, y: 0, w: 300, h: 20 })   // 左上角的图例/悬浮读数行
-    // 先放点与观察区(锚得更死), 再放价位线说明
+    // 图上每个点只挂一个贴着圆圈的小编号标签; 完整说明默认不画, 鼠标停留时才弹出
+    ctx.font = '700 11px ui-sans-serif, system-ui, -apple-system, sans-serif'
+    for (const p of points) {
+      const w = Math.ceil(ctx.measureText(p.tag || '•').width) + 10, h = 16, g = 9
+      p.pill = pickSpot([
+        { x: p.x + g, y: p.y - h - 2 }, { x: p.x - w - g, y: p.y - h - 2 }, { x: p.x + g, y: p.y + 2 }, { x: p.x - w - g, y: p.y + 2 },
+        { x: p.x - w / 2, y: p.y - h - g, cost: 3 }, { x: p.x - w / 2, y: p.y + g, cost: 3 },
+        { x: p.x + g, y: p.y - h / 2, cost: 2 }, { x: p.x - w - g, y: p.y - h / 2, cost: 2 },
+      ], w, h, path, placed, bounds)
+      if (p.pill) placed.push(p.pill)
+    }
+    ctx.font = '500 11px ui-sans-serif, system-ui, -apple-system, sans-serif'
+    const pills = [...placed]
     for (const p of points) {
       p.box = null
       if (!p.text) continue
@@ -172,8 +185,7 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
         { x: p.x - w - 2 * g, y: p.y - H - 2 * g, cost: 12 }, { x: p.x + 2 * g, y: p.y - H - 2 * g, cost: 12 },
         { x: p.x - w - 2 * g, y: p.y + 2 * g, cost: 12 }, { x: p.x + 2 * g, y: p.y + 2 * g, cost: 12 },
         { x: p.x - w / 2, y: p.y + 3.5 * g, cost: 16 }, { x: p.x - w / 2, y: p.y - H - 3.5 * g, cost: 16 },
-      ], w, H, path, placed, bounds)
-      if (p.box) placed.push(p.box)
+      ], w, H, path, pills, bounds)
     }
     for (const z of zones) {
       z.box = null
@@ -310,7 +322,9 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
   const pct = legend && prevClose > 0 ? ((legend.price / prevClose) - 1) * 100 : null
   const empty = (points || []).filter(p => p && p.price > 0).length < 2
 
-  return (
+  // 图下方的买卖点列表(按时间): 编号 + 时刻 约价 + 标题 ｜ 补充; 鼠标停留与图上联动
+  const pointMarks = (marks || []).filter(k => k.type === 'point').slice().sort((a, b) => a.time.localeCompare(b.time))
+  const chartBox = (
     <div className="relative w-full" style={{ height: typeof height === 'number' ? height : '100%' }}>
       <div ref={wrapRef} className="absolute inset-0" />
       {empty && (
@@ -319,7 +333,8 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
         </div>
       )}
       {overlay && (
-        <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        // z-index 要高于图表库自己的画布(它们带 z-index), 否则小标签收不到鼠标事件
+        <div className="absolute inset-0 pointer-events-none overflow-hidden" style={{ zIndex: 5 }}>
           {overlay.zones.map((z, i) => (
             <div key={`z${i}`} className="absolute rounded-sm" style={{ left: z.x1, top: z.y1, width: Math.max(2, z.x2 - z.x1), height: Math.max(2, z.y2 - z.y1),
               border: `1.5px solid ${MARK_ZONE}`, background: 'rgba(91,141,239,0.12)' }} />
@@ -340,32 +355,42 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
                 </marker>
               ))}
             </defs>
-            {overlay.points.map((p, i) => {
-              if (!p.box) return null
+            {focus != null && overlay.points[focus]?.box && (() => {
+              const p = overlay.points[focus]
               // 箭头: 从说明框最近的边指向点, 停在圆圈外沿
               const bx = Math.max(p.box.x, Math.min(p.x, p.box.x + p.box.w))
               const by = p.box.y > p.y ? p.box.y : p.box.y + p.box.h
               const d = Math.hypot(p.x - bx, p.y - by) || 1
               const ex = p.x - (p.x - bx) / d * 8, ey = p.y - (p.y - by) / d * 8
               const role = Object.keys(ROLE_COLOR).find(r => ROLE_COLOR[r] === p.color) || 'watch'
-              return <line key={`c${i}`} x1={bx} y1={by} x2={ex} y2={ey} stroke={p.color} strokeWidth="1.5"
+              return <line x1={bx} y1={by} x2={ex} y2={ey} stroke={p.color} strokeWidth="1.5"
                 markerEnd={`url(#mk-arrow-${role}-${p.color.slice(1)})`} />
-            })}
+            })()}
             {overlay.points.map((p, i) => (
               // 空心圈 + 白心, 区别于实心的真实成交 B/S 点
-              <g key={`r${i}`}>
+              <g key={`r${i}`} opacity={focus == null || focus === i ? 1 : 0.45}>
                 <circle cx={p.x} cy={p.y} r="6.5" fill="none" stroke={p.color} strokeWidth="2" />
                 <circle cx={p.x} cy={p.y} r="2.6" fill="#ffffff" />
               </g>
             ))}
           </svg>
-          {overlay.points.filter(p => p.box && p.text).map((p, i) => (
-            <div key={`pb${i}`} className="absolute whitespace-nowrap rounded px-2 py-[2px] text-text-bright"
-              style={{ left: p.box.x, top: p.box.y, border: `1px solid ${p.color}`, background: 'rgba(17,20,28,0.92)' }}>
-              {p.head && <div className="text-[12px] leading-[17px] font-semibold" style={{ color: p.color }}>{p.head}</div>}
-              <div className="text-[11px] leading-[16px] text-text">{p.sub}</div>
+          {overlay.points.map((p, i) => p.pill && (
+            <div key={`pl${i}`} onMouseEnter={() => setFocus(i)} onMouseLeave={() => setFocus(null)}
+              className="absolute pointer-events-auto cursor-default rounded-full px-[5px] text-[11px] leading-[16px] font-bold text-white text-center"
+              style={{ left: p.pill.x, top: p.pill.y, minWidth: p.pill.w, background: p.color, opacity: focus == null || focus === i ? 1 : 0.45 }}>
+              {p.tag || '•'}
             </div>
           ))}
+          {focus != null && overlay.points[focus]?.box && (() => {
+            const p = overlay.points[focus]
+            return (
+              <div className="absolute whitespace-nowrap rounded px-2 py-[2px] text-text-bright shadow-lg"
+                style={{ left: p.box.x, top: p.box.y, border: `1px solid ${p.color}`, background: 'rgba(17,20,28,0.95)' }}>
+                {p.head && <div className="text-[12px] leading-[17px] font-semibold" style={{ color: p.color }}>{p.head}</div>}
+                <div className="text-[11px] leading-[16px] text-text">{p.sub}</div>
+              </div>
+            )
+          })()}
           {[...overlay.zones.map(z => [z, MARK_ZONE]), ...overlay.lines.map(l => [l, MARK_LINE])]
             .filter(([o]) => o.box && o.text)
             .map(([o, color], i) => (
@@ -395,6 +420,28 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
             <span>滚轮缩放 · 拖动平移</span>
           </span>
         )}
+      </div>
+    </div>
+  )
+  if (!pointMarks.length) return chartBox
+  // 列表行顺序按时间; overlay.points 按 marks 原顺序, 用 tag+时刻 对回去
+  const ptIndex = (k) => (overlay?.points || []).findIndex(p => p.tag === (k.tag || '') && p.sub.startsWith(k.time))
+  return (
+    <div className="w-full">
+      {chartBox}
+      <div className="px-2.5 py-1.5 border-t border-border-subtle grid gap-x-4 gap-y-[3px]" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
+        {pointMarks.map((k, j) => {
+          const i = ptIndex(k), p = overlay?.points?.[i]
+          const color = ROLE_COLOR[k.role] || MARK_POINT
+          return (
+            <div key={j} onMouseEnter={() => i >= 0 && setFocus(i)} onMouseLeave={() => setFocus(null)}
+              className={`flex items-baseline gap-1.5 text-[11.5px] leading-[18px] rounded px-1 cursor-default ${focus === i && i >= 0 ? 'bg-surface-3' : ''}`}>
+              <span className="shrink-0 rounded-full px-[5px] text-[10.5px] leading-[15px] font-bold text-white" style={{ background: color }}>{k.tag || '•'}</span>
+              <span className="shrink-0 font-mono text-text-muted">{k.time}{p ? ' ' + p.sub.split(' ')[1] : (k.price ? ' 约' + k.price : '')}</span>
+              <span className="text-text-bright truncate">{k.label}{k.sub ? <span className="text-text-dim"> ｜ {k.sub}</span> : null}</span>
+            </div>
+          )
+        })}
       </div>
     </div>
   )

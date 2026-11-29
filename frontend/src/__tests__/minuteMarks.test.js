@@ -8,7 +8,7 @@ describe('parseMarks', () => {
     expect(m).toEqual([
       { type: 'line', price: 27.1, label: '当日最高,观察突破后回踩' },
       { type: 'zone', lo: 26.34, hi: 26.45, from: '11:30', to: '13:20', label: '午后上攻前的观察区' },
-      { type: 'point', role: 'watch', time: '15:00', price: 26.67, label: '收盘,次日强弱参照', sub: '' },
+      { type: 'point', role: 'watch', time: '15:00', price: 26.67, label: '收盘,次日强弱参照', sub: '', tag: '①' },
     ])
   })
   it('可省部分与容错', () => {
@@ -48,7 +48,7 @@ describe('复盘买卖点', () => {
     expect(s2.tag).toBe('S2')
     expect(m.find(k => k.role === 'buy')).toMatchObject({ tag: 'B1', price: 24.1, sub: '' })
     expect(m.find(k => k.role === 'watch')).toMatchObject({ sub: '炸板才考虑卖出' })
-    expect(m.find(k => k.role === 'watch').tag).toBeUndefined()
+    expect(m.find(k => k.role === 'watch').tag).toBe('①')
   })
   it('组件标记里能识别卖/买/题', () => {
     const w = parseWidget('分时', '654321|2026-12-02|题 复盘;卖 09:32 早盘破均价线;买 09:46 24.10 企稳接回')
