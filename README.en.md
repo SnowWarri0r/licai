@@ -108,7 +108,7 @@ Pages use hash routes (e.g. `#portfolio`, `#rankings`) that can be bookmarked or
 |---|---|
 | A-shares | Real-time quotes; total cost includes commission, stamp duty and transfer fee, matching broker apps |
 | HK/US stocks | Real-time quotes, daily K-lines and intraday charts; booked at the trade-date FX rate and aggregated in CNY; handles splits and reverse splits, fractional US shares and dividend withholding tax |
-| Funds | Exchange-traded ETFs at market price with broker commission; OTC funds at official NAV with T+1 confirmation; redemption fees deducted FIFO by holding period |
+| Funds | Exchange-traded ETFs at market price with broker commission; OTC funds at official NAV with T+1 confirmation; redemption fees deducted FIFO by holding period; DCA plans buy on trading days of the fund's market, and overseas-market funds (QDII etc.) also require a mainland business day |
 | Wealth products | Bank fixed-term products, estimated from annualized yield and start date |
 | Cash | Money-market funds and demand deposits, with optional monthly interest estimate |
 | Digital assets | Exchange spot prices in real time |
@@ -375,10 +375,10 @@ About 50 base tools; [Knowledge Planet](#knowledge-planet) adds 3 and an [extens
 **Conversations and tasks**
 
 - **Server-side runs**: each turn runs on the server; switching pages, closing the drawer or refreshing does not stop it, and the result is saved to history. Run events are persisted, so after a restart an unfinished turn is marked interrupted and its completed steps remain visible.
-- **Follow-ups while answering**: the input stays open; additions go to the turn's inbox and are read at the next step. Additions arriving after the answer are merged into a new question automatically.
+- **Follow-ups while answering**: the input stays open; additions go to the turn's inbox and are read at the next step. Additions arriving after the answer are merged into a new question automatically. The input wraps and grows with its content (Enter sends, Shift+Enter inserts a line break).
 - **Sub-agents**: the main agent can dispatch sub-agents with separate contexts via `dispatch_tasks`, either in parallel for aggregation or as background tasks whose results return to the conversation as cards. Sub-agents cannot dispatch further tasks or write to the profile or trade plans; at most 3 run at once, 5 per dispatch and 10 per turn.
 - **Scheduled tasks**: a query can be scheduled for a later time in conversation. Schedules survive restarts; a background sub-agent runs them on time and posts the result to the original conversation and the watcher panel.
-- **Inline components**: "name (code)" in answers opens the stock detail; K-line, intraday and comparison charts render in place.
+- **Inline components**: "name (code)" in answers opens the stock detail; K-line, intraday and comparison charts render in place. Intraday charts can carry annotations: key levels (price lines, observation bands, key points) and post-session review sell / buy-back points (numbered S1, B1… by time, with full notes listed under the chart and a callout shown when hovering a tag or list row). The stock's actual fills that day are drawn as solid B/S dots on the same chart for comparison.
 - **Stock drawer**: any stock can open the same chat panel, with the same mid-answer additions, sub-task bar and result cards.
 
 **Quality controls**
