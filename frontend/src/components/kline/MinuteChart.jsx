@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { createChart, LineSeries, HistogramSeries, LineStyle, CrosshairMode, createSeriesMarkers } from 'lightweight-charts'
 import { ACQUIRE, BUY_COLOR, SELL_COLOR, UP, DOWN, colorPct, fmtHand, fmtPct, fmtVal } from './shared'
 import { US_TZ, bjToEtTime, usTodayDate } from '../../helpers'
+import { marksPriceRange, spreadY } from './minuteMarks'
 
 // ---------------------------------------------------------------------------
 // 分时图 (lightweight-charts) — 价格线 + 均价线 + 昨收基准 + 量柱(红买绿卖) + 买卖点
@@ -17,9 +18,13 @@ import { US_TZ, bjToEtTime, usTodayDate } from '../../helpers'
 // 量柱红买绿卖(带透明度, 别盖过价格线)
 const volColor = (up) => (up ? 'rgba(207,92,92,0.55)' : 'rgba(95,168,108,0.55)')
 
+// 关键价位标注的配色: 价位线红、观察区蓝、关键点琥珀(与买卖点的绿/红区分开)
+const MARK_LINE = '#e06666', MARK_ZONE = '#5b8def', MARK_POINT = '#e8a33d'
+
 export function MinuteChart({ points, prevClose, actions = [], day, height = 410,
                              session = 'cn', volUnit = '手', tickMode = false,  // eslint-disable-line no-unused-vars
-                             tz = null }) {   // 'America/New_York': 轴是美东时间, 成交时刻(北京时间)要先换算再对点
+                             tz = null,      // 'America/New_York': 轴是美东时间, 成交时刻(北京时间)要先换算再对点
+                             marks = [] }) { // 关键价位标注(minuteMarks.parseMarks 的结果): 价位线 / 观察区 / 关键点
   const wrapRef = useRef(null)
   const chartRef = useRef(null)
   const priceRef = useRef(null)
@@ -32,6 +37,9 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
   const dayRef = useRef(day)
   const tzRef = useRef(tz)
   const [legend, setLegend] = useState(null)
+  const marksRef = useRef(marks)
+  const markLinesRef = useRef([])
+  const [overlay, setOverlay] = useState(null)   // 标注的像素位置(随缩放/拖动/尺寸变化重算)
 
   // 买卖点: 同一分钟同方向合成一个标记(B×3), 落到该分钟第一个序号上。从 ref 读, 可被
   // 数据 effect(画完线后)与流水 effect(actions 变了)各自调用, 不重拉数据。
@@ -65,16 +73,83 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
     }
     // 买卖点: 圆点落在成交那一刻的价格线上(inBar+circle), 带 B/S 与笔数(B2/S3);
     // 旧 arrowUp/Down 只是柱子上下的箭头, 丢了"点在成交价上"这层信息。
-    const markers = [...byKey.values()].sort((x, y) => x.idx - y.idx).map(g => ({
+    const markers = [...byKey.values()].map(g => ({
       time: g.idx,
       position: 'inBar',
       color: g.isBuy ? BUY_COLOR : SELL_COLOR,
       shape: 'circle',
       text: (g.isBuy ? 'B' : 'S') + (g.n > 1 ? String(g.n) : ''),
     }))
+    // 关键点标注: 落在该分钟上的琥珀圆点(说明文字由覆盖层画)
+    for (const k of marksRef.current || []) {
+      if (k.type !== 'point' || !minIdx.has(k.time)) continue
+      markers.push({ time: minIdx.get(k.time), position: 'inBar', color: MARK_POINT, shape: 'circle', size: 1.4 })
+    }
+    markers.sort((x, y) => x.time - y.time)
     if (!markersRef.current) markersRef.current = createSeriesMarkers(price, markers)
     else markersRef.current.setMarkers(markers)
   }, [])
+
+  // 标注覆盖层: 把价位/时刻换成像素。价位线画成图表自带的 price line(跟着纵轴走),
+  // 说明框、观察区色带、关键点说明用 HTML 叠在图上, 缩放/拖动/尺寸变化时重算位置。
+  const layoutMarks = useCallback(() => {
+    const chart = chartRef.current, price = priceRef.current
+    const rows = rowsRef.current, ms = marksRef.current || []
+    if (!chart || !price || !rows.length || !ms.length) { setOverlay(null); return }
+    const ts = chart.timeScale()
+    const minIdx = new Map()
+    rows.forEach((r, i) => { const m = r.time.slice(0, 5); if (!minIdx.has(m)) minIdx.set(m, i) })
+    const idxOf = (t, fromEnd) => {
+      if (minIdx.has(t)) return minIdx.get(t)
+      // 时刻不在分钟表里(午休、写了 11:31): 取最近的分钟
+      let best = null, bd = Infinity
+      const tm = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m }
+      for (const [k, i] of minIdx) { const d = Math.abs(tm(k) - tm(t)); if (d < bd || (d === bd && fromEnd)) { bd = d; best = i } }
+      return best
+    }
+    const width = wrapRef.current?.clientWidth || 0
+    const plotRight = width - (chart.priceScale('right').width() || 0)
+    const plotBottom = (wrapRef.current?.clientHeight || 0) * 0.72   // 量柱区之上
+    const lines = [], zones = [], points = []
+    for (const k of ms) {
+      if (k.type === 'line') {
+        const y = price.priceToCoordinate(k.price)
+        if (y != null && k.label) lines.push({ y, text: `${k.price} ${k.label}` })
+      } else if (k.type === 'zone') {
+        const y1 = price.priceToCoordinate(k.hi), y2 = price.priceToCoordinate(k.lo)
+        if (y1 == null || y2 == null) continue
+        const i1 = k.from ? idxOf(k.from, false) : 0, i2 = k.to ? idxOf(k.to, true) : rows.length - 1
+        let x1 = ts.logicalToCoordinate(i1), x2 = ts.logicalToCoordinate(i2)
+        if (x1 == null || x2 == null) continue
+        x1 = Math.max(0, x1); x2 = Math.min(plotRight, x2)
+        zones.push({ x1, x2, y1: Math.min(y1, y2), y2: Math.max(y1, y2) + 1,
+          text: k.label ? `${k.lo}–${k.hi} ${k.label}` : '' })
+      } else if (k.type === 'point') {
+        const i = idxOf(k.time, false)
+        if (i == null) continue
+        const p = k.price > 0 ? k.price : rows[i].price
+        const x = ts.logicalToCoordinate(i), y = price.priceToCoordinate(p)
+        if (x == null || y == null) continue
+        points.push({ x, y, text: k.label ? `${+p.toFixed(3)} ${k.label}` : '' })
+      }
+    }
+    // 价位线说明贴在右侧纵轴前, 竖向错开; 关键点说明放在点的下方(贴近右侧时左移)
+    const lineBoxes = spreadY(lines.map(l => ({ ...l, ly: l.y, y: l.y - 11 })), 24, 2, plotBottom - 22)
+    const pointBoxes = spreadY(points.map(p => ({ ...p, py: p.y, y: p.y + 14 })), 24, 2, plotBottom - 22)
+    setOverlay({ plotRight, lines: lineBoxes, zones, points: pointBoxes })
+  }, [])
+
+  // 标注变了: 重画价位线、关键点与覆盖层
+  useEffect(() => {
+    marksRef.current = marks
+    const price = priceRef.current
+    if (!price) return
+    for (const pl of markLinesRef.current) { try { price.removePriceLine(pl) } catch { /* 已销毁 */ } }
+    markLinesRef.current = (marks || []).filter(k => k.type === 'line' && k.price > 0).map(k => price.createPriceLine({
+      price: k.price, color: MARK_LINE, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: '',
+    }))
+    drawMarkers(); layoutMarks()
+  }, [marks, drawMarkers, layoutMarks])
 
   // 建图(一次)
   useEffect(() => {
@@ -94,7 +169,13 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
         tickMarkFormatter: (t) => { const r = rowsRef.current[t]; return r ? r.time.slice(0, 5) : '' } },
     })
     chartRef.current = chart
-    const price = chart.addSeries(LineSeries, { color: UP, lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
+    const price = chart.addSeries(LineSeries, { color: UP, lineWidth: 2, priceLineVisible: false, lastValueVisible: true,
+      // 纵轴把标注的价位也纳入, 价位线在当天高低之外时也看得见
+      autoscaleInfoProvider: (orig) => {
+        const r = orig(), mr = marksPriceRange(marksRef.current)
+        if (!r || !mr) return r
+        return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, mr.min), maxValue: Math.max(r.priceRange.maxValue, mr.max) } }
+      } })
     const avg = chart.addSeries(LineSeries, { color: '#c8a876', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false })
     const vol = chart.addSeries(HistogramSeries, { priceScaleId: 'vol', priceLineVisible: false, lastValueVisible: false })
     vol.priceScale().applyOptions({ scaleMargins: { top: 0.80, bottom: 0 } })
@@ -107,7 +188,11 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
       setLegend(r)
     })
 
-    return () => { chart.remove(); chartRef.current = null; markersRef.current = null }
+    const relayout = () => requestAnimationFrame(() => layoutMarks())
+    chart.timeScale().subscribeVisibleLogicalRangeChange(relayout)
+    chart.timeScale().subscribeSizeChange(relayout)
+
+    return () => { chart.remove(); chartRef.current = null; markersRef.current = null; markLinesRef.current = [] }
   }, [])
 
   // 流水变了只重画买卖点
@@ -152,7 +237,8 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
     }
     chart.timeScale().fitContent()   // 默认铺满全天; 用户可再滚轮放大
     drawMarkers()
-  }, [points, prevClose, tickMode, drawMarkers])
+    requestAnimationFrame(() => layoutMarks())
+  }, [points, prevClose, tickMode, drawMarkers, layoutMarks])
 
   const pct = legend && prevClose > 0 ? ((legend.price / prevClose) - 1) * 100 : null
   const empty = (points || []).filter(p => p && p.price > 0).length < 2
@@ -163,6 +249,38 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
       {empty && (
         <div className="absolute inset-0 flex items-center justify-center text-text-dim text-[12px]">
           暂无分时(非交易时段, 或该标的的源不提供分时)
+        </div>
+      )}
+      {overlay && (
+        <div className="absolute inset-0 pointer-events-none overflow-hidden">
+          {overlay.zones.map((z, i) => (
+            <div key={`z${i}`}>
+              <div className="absolute rounded-sm" style={{ left: z.x1, top: z.y1, width: Math.max(2, z.x2 - z.x1), height: Math.max(2, z.y2 - z.y1),
+                border: `1.5px solid ${MARK_ZONE}`, background: 'rgba(91,141,239,0.12)' }} />
+              {z.text && (
+                <div className="absolute whitespace-nowrap rounded px-1.5 py-[1px] text-[11px] font-medium text-text-bright"
+                  style={{ left: Math.min(z.x1, overlay.plotRight - 220), top: Math.max(0, z.y1 - 22), border: `1px solid ${MARK_ZONE}`, background: 'rgba(17,20,28,0.88)' }}>
+                  {z.text}
+                </div>
+              )}
+            </div>
+          ))}
+          {overlay.lines.map((l, i) => (
+            <div key={`l${i}`} className="absolute whitespace-nowrap rounded px-1.5 py-[1px] text-[11px] font-medium text-text-bright"
+              style={{ right: `calc(100% - ${overlay.plotRight - 6}px)`, top: l.y, border: `1px solid ${MARK_LINE}`, background: 'rgba(17,20,28,0.88)' }}>
+              {l.text}
+            </div>
+          ))}
+          {overlay.points.map((p, i) => p.text && (
+            <div key={`p${i}`}>
+              <div className="absolute" style={{ left: p.x - 0.5, top: Math.min(p.py, p.y), width: 1, height: Math.abs(p.y - p.py), background: MARK_POINT }} />
+              <div className="absolute whitespace-nowrap rounded px-1.5 py-[1px] text-[11px] font-medium text-text-bright"
+                style={{ ...(p.x > overlay.plotRight * 0.6 ? { right: `calc(100% - ${p.x + 6}px)` } : { left: p.x - 6 }), top: p.y,
+                  border: `1px solid ${MARK_POINT}`, background: 'rgba(17,20,28,0.88)' }}>
+                {p.text}
+              </div>
+            </div>
+          ))}
         </div>
       )}
       {/* 图例 / 悬浮读数 */}

@@ -4,17 +4,27 @@ import { fetchJSON } from '../../hooks/useApi'
 import ProKline from '../ProKline'
 import { MinuteChart } from '../kline/MinuteChart'
 import { openStock } from './stockOpener'
+import { parseMarks, looksLikeMarks } from '../kline/minuteMarks'
 
 // 问答答案里的组件标记 → 就地渲染的真组件(可缩放/拖动/十字光标, 点开完整详情)。
 //   ⟦K线:600519⟧  ⟦K线:600519|60⟧        日K(可选天数)
 //   ⟦分时:600519⟧                         当日分时
+//   ⟦分时:600519|2026-12-02|线 27.10 当日最高;区 26.34-26.45 11:30-13:20 观察区;点 15:00 26.67 收盘⟧
+//                                         某日分时 + 关键价位标注(日期与标注都可省, 写法见 kline/minuteMarks.js)
 //   ⟦对比:588080,512010⟧  ⟦对比:a,b|60⟧   多条走势归一成涨跌幅%(日线, 可选天数)
 //   ⟦对比:588080,512010|分时⟧             当日分时对比
 // 对比项可以是代码/名称、指数符号(sh000001)、板块:名称。
 export const WIDGET_RE = /⟦(K线|分时|对比):([^⟧]+)⟧/g
 
 export function parseWidget(kind, body) {
-  const [main, opt = ''] = body.split('|').map(s => s.trim())
+  const parts = body.split('|').map(s => s.trim())
+  const [main, opt = ''] = parts
+  if (kind === '分时') {
+    const rest = parts.slice(1)
+    const date = rest.find(x => /^\d{4}-?\d{2}-?\d{2}$/.test(x)) || ''
+    const marks = parseMarks(rest.filter(looksLikeMarks).join(';'))
+    return { kind, code: main.replace(/^(sh|sz|bj)/i, ''), date: date.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'), marks }
+  }
   const days = /^\d+$/.test(opt) ? Math.min(parseInt(opt, 10), 250) : null
   if (kind === '对比') {
     const items = main.split(/[,，]/).map(s => s.trim()).filter(Boolean).slice(0, 6)
@@ -59,24 +69,31 @@ function KlineWidget({ code, days }) {
   )
 }
 
-function MinuteWidget({ code }) {
+function MinuteWidget({ code, date = '', marks = [] }) {
   const card = useCard(code)
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
-    fetchJSON(`/api/market/tdx/minute/${encodeURIComponent(code)}`)
+    const q = date ? `?date=${encodeURIComponent(date)}` : ''
+    fetchJSON(`/api/market/tdx/minute/${encodeURIComponent(code)}${q}`)
       .then(d => (d?.data ? setData(d.data) : setErr(d?.enabled === false ? '分时数据源未启用' : '没有分时数据')))
       .catch(e => setErr(e?.message || '加载失败'))
-  }, [code])
-  // 分时基准是昨收: 现价 ÷ (1 + 涨跌幅)
-  const prevClose = card?.current_price && card?.price_change_pct != null
-    ? card.current_price / (1 + card.price_change_pct / 100) : null
+  }, [code, date])
+  // 分时基准是昨收。历史日用接口给的真实昨收; 当日用 现价 ÷ (1 + 涨跌幅)
+  const cardPrev = card?.current_price && card?.price_change_pct != null ? card.current_price / (1 + card.price_change_pct / 100) : null
+  const dayKey = String(data?.date || '').replace(/-/g, '')
+  const todayKey = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace(/-/g, '')
+  // 历史日拿不到真实昨收时, 退到首个分时价作基准(只影响涨跌幅刻度, 价位标注不受影响)
+  const prevClose = !date || dayKey === todayKey
+    ? cardPrev
+    : (data?.prev_close_raw || data?.points?.find(p => p.price > 0)?.price || null)
   const name = card?.stock_name || code
+  const day = data?.date ? String(data.date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : ''
   return (
-    <Frame title={`${name}(${code}) 分时${data?.date ? ' · ' + data.date : ''}`} code={code}>
+    <Frame title={`${name}(${code}) 分时${day ? ' · ' + day : ''}${marks.length ? ' · 关键价位' : ''}`} code={code}>
       {err ? <div className="px-3 py-6 text-[12px] text-text-muted">{err}</div>
         : !data || !prevClose ? <div className="px-3 py-6 text-[12px] text-text-muted">加载中…</div>
-          : <MinuteChart points={data.points || []} prevClose={prevClose} day={data.date} height={260} />}
+          : <MinuteChart points={data.points || []} prevClose={prevClose} day={data.date} height={marks.length ? 320 : 260} marks={marks} />}
     </Frame>
   )
 }
@@ -158,6 +175,6 @@ function CompareWidget({ items, days, mode }) {
 
 export function AnswerWidget({ spec }) {
   if (spec.kind === 'K线') return <KlineWidget code={spec.code} days={spec.days} />
-  if (spec.kind === '分时') return <MinuteWidget code={spec.code} />
+  if (spec.kind === '分时') return <MinuteWidget code={spec.code} date={spec.date} marks={spec.marks} />
   return <CompareWidget items={spec.items} days={spec.days} mode={spec.mode} />
 }
