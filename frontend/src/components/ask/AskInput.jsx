@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 
-// 问答输入框: 自动换行、随内容长高(带高度过渡动画), 超过 maxRows 行后在框内滚动。
+// 问答输入框: 自动换行、随内容长高(带高度过渡动画), 最多长到 maxRows 行(且不超过视口高度的 25%), 再多在框内滚动。
 // Enter 发送, Shift+Enter 换行; 输入法组字时的 Enter 只是选字, 不发送。
 //
 // 高度用一个隐藏的「镜像」元素量: 镜像与输入框同宽同字号同内边距, 放入同样的文字,
 // 量出的高度就是目标高度。直接把 textarea 设成 auto 再读 scrollHeight 会让高度先塌一下,
 // 过渡动画就没了; 用镜像量, textarea 的高度只在两个确定值之间变化, 才能平滑过渡。
-export default function AskInput({ value, onChange, onSubmit, onPaste, placeholder, autoFocus, maxRows = 8, disabled }) {
+export default function AskInput({ value, onChange, onSubmit, onPaste, placeholder, autoFocus, maxRows = 5, disabled }) {
   const taRef = useRef(null)
   const mirrorRef = useRef(null)
   const [h, setH] = useState(null)
@@ -20,7 +20,7 @@ export default function AskInput({ value, onChange, onSubmit, onPaste, placehold
       mirror.textContent = (value || '') + '​'
       const line = parseFloat(getComputedStyle(mirror).lineHeight) || 18
       const pad = parseFloat(getComputedStyle(mirror).paddingTop) + parseFloat(getComputedStyle(mirror).paddingBottom)
-      const want = Math.min(mirror.scrollHeight, line * maxRows + pad)
+      const want = Math.min(mirror.scrollHeight, line * maxRows + pad, Math.max(line + pad, window.innerHeight * 0.25))
       setH(want + 2)   // +2: 上下边框
     }
     measure()
