@@ -63,3 +63,22 @@ export function spreadY(items, gap = 24, minY = 0, maxY = Infinity) {
   if (over > 0) for (const it of sorted) it.y -= over
   return sorted
 }
+
+// 说明框摆放: 在若干候选位置里挑「压到价格线的点最少、与已摆好的框重叠最少、不出界」的那个。
+//   path: [{x,y}] 价格线的像素点; placed: 已摆好的框 [{x,y,w,h}]; bounds: {w,h}
+export function pickSpot(cands, w, h, path, placed, bounds) {
+  let best = null, bestScore = Infinity
+  for (const c of cands) {
+    const r = { x: c.x, y: c.y, w, h }
+    let score = c.cost || 0
+    if (r.x < 0 || r.y < 0 || r.x + w > bounds.w || r.y + h > bounds.h) score += 1e6
+    for (const p of path) if (p.x >= r.x - 2 && p.x <= r.x + w + 2 && p.y >= r.y - 2 && p.y <= r.y + h + 2) score += 10
+    for (const o of placed) {
+      const ox = Math.max(0, Math.min(r.x + w, o.x + o.w) - Math.max(r.x, o.x))
+      const oy = Math.max(0, Math.min(r.y + h, o.y + o.h) - Math.max(r.y, o.y))
+      score += ox * oy
+    }
+    if (score < bestScore) { bestScore = score; best = r }
+  }
+  return best
+}

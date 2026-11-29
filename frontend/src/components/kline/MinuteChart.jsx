@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { createChart, LineSeries, HistogramSeries, LineStyle, CrosshairMode, createSeriesMarkers } from 'lightweight-charts'
 import { ACQUIRE, BUY_COLOR, SELL_COLOR, UP, DOWN, colorPct, fmtHand, fmtPct, fmtVal } from './shared'
 import { US_TZ, bjToEtTime, usTodayDate } from '../../helpers'
-import { marksPriceRange, spreadY } from './minuteMarks'
+import { marksPriceRange, pickSpot } from './minuteMarks'
 
 // ---------------------------------------------------------------------------
 // 分时图 (lightweight-charts) — 价格线 + 均价线 + 昨收基准 + 量柱(红买绿卖) + 买卖点
@@ -133,10 +133,59 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
         points.push({ x, y, text: k.label ? `${+p.toFixed(3)} ${k.label}` : '' })
       }
     }
-    // 价位线说明贴在右侧纵轴前, 竖向错开; 关键点说明放在点的下方(贴近右侧时左移)
-    const lineBoxes = spreadY(lines.map(l => ({ ...l, ly: l.y, y: l.y - 11 })), 24, 2, plotBottom - 22)
-    const pointBoxes = spreadY(points.map(p => ({ ...p, py: p.y, y: p.y + 14 })), 24, 2, plotBottom - 22)
-    setOverlay({ plotRight, lines: lineBoxes, zones, points: pointBoxes })
+    // 说明框: 用实际字宽算尺寸, 在候选位置里挑压线最少、互不重叠的
+    const ctx = (layoutMarks.cv ||= document.createElement('canvas')).getContext('2d')
+    ctx.font = '500 11px ui-sans-serif, system-ui, -apple-system, sans-serif'
+    const W = (t) => Math.ceil(ctx.measureText(t).width) + 14, H = 20
+    const bounds = { w: plotRight, h: plotBottom }
+    const path = []
+    rows.forEach((r, i) => { const x = ts.logicalToCoordinate(i), y = price.priceToCoordinate(r.price); if (x != null && y != null) path.push({ x, y }) })
+    // 折线段之间按 3px 插点, 框压在两点之间的线段上也算压线
+    const dense = []
+    for (let i = 0; i < path.length; i++) {
+      dense.push(path[i])
+      const n = path[i + 1]
+      if (!n) break
+      const steps = Math.floor(Math.hypot(n.x - path[i].x, n.y - path[i].y) / 3)
+      for (let k = 1; k < steps; k++) dense.push({ x: path[i].x + (n.x - path[i].x) * k / steps, y: path[i].y + (n.y - path[i].y) * k / steps })
+    }
+    path.length = 0; path.push(...dense)
+    // 先占住所有关键点的圆点, 说明框别盖住它们
+    const placed = points.map(p => ({ x: p.x - 7, y: p.y - 7, w: 14, h: 14 }))
+    // 先放点与观察区(锚得更死), 再放价位线说明
+    for (const p of points) {
+      p.box = null
+      if (!p.text) continue
+      const w = W(p.text), g = 10
+      p.box = pickSpot([
+        { x: p.x - w - g, y: p.y - H - g }, { x: p.x + g, y: p.y - H - g },
+        { x: p.x - w - g, y: p.y + g }, { x: p.x + g, y: p.y + g },
+        { x: p.x - w - g, y: p.y - H / 2, cost: 5 }, { x: p.x + g, y: p.y - H / 2, cost: 5 },
+        { x: p.x - w / 2, y: p.y - H - 2 * g, cost: 8 }, { x: p.x - w / 2, y: p.y + 2 * g, cost: 8 },
+      ], w, H, path, placed, bounds)
+      if (p.box) placed.push(p.box)
+    }
+    for (const z of zones) {
+      z.box = null
+      if (!z.text) continue
+      const w = W(z.text)
+      z.box = pickSpot([
+        { x: z.x1, y: z.y1 - H - 4 }, { x: z.x1, y: z.y2 + 4 },
+        { x: z.x2 - w, y: z.y1 - H - 4 }, { x: z.x2 - w, y: z.y2 + 4 },
+        { x: z.x2 + 6, y: (z.y1 + z.y2) / 2 - H / 2, cost: 5 }, { x: z.x1 - w - 6, y: (z.y1 + z.y2) / 2 - H / 2, cost: 5 },
+      ], w, H, path, placed, bounds)
+      if (z.box) placed.push(z.box)
+    }
+    for (const l of lines) {
+      const w = W(l.text)
+      l.box = pickSpot([
+        { x: plotRight - w - 6, y: l.y - H - 2 }, { x: plotRight - w - 6, y: l.y + 2 },
+        { x: 6, y: l.y - H - 2, cost: 3 }, { x: 6, y: l.y + 2, cost: 3 },
+        { x: plotRight / 2 - w / 2, y: l.y - H - 2, cost: 2 }, { x: plotRight / 2 - w / 2, y: l.y + 2, cost: 2 },
+      ], w, H, path, placed, bounds)
+      if (l.box) placed.push(l.box)
+    }
+    setOverlay({ plotRight, lines, zones, points })
   }, [])
 
   // 标注变了: 重画价位线、关键点与覆盖层
@@ -193,7 +242,7 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
     chart.timeScale().subscribeSizeChange(relayout)
 
     return () => { chart.remove(); chartRef.current = null; markersRef.current = null; markLinesRef.current = [] }
-  }, [])
+  }, [layoutMarks])   // layoutMarks 是无依赖的稳定回调, 图只建一次
 
   // 流水变了只重画买卖点
   useEffect(() => { actionsRef.current = actions; dayRef.current = day; tzRef.current = tz; drawMarkers() }, [actions, day, tz, drawMarkers])
@@ -254,33 +303,24 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
       {overlay && (
         <div className="absolute inset-0 pointer-events-none overflow-hidden">
           {overlay.zones.map((z, i) => (
-            <div key={`z${i}`}>
-              <div className="absolute rounded-sm" style={{ left: z.x1, top: z.y1, width: Math.max(2, z.x2 - z.x1), height: Math.max(2, z.y2 - z.y1),
-                border: `1.5px solid ${MARK_ZONE}`, background: 'rgba(91,141,239,0.12)' }} />
-              {z.text && (
-                <div className="absolute whitespace-nowrap rounded px-1.5 py-[1px] text-[11px] font-medium text-text-bright"
-                  style={{ left: Math.min(z.x1, overlay.plotRight - 220), top: Math.max(0, z.y1 - 22), border: `1px solid ${MARK_ZONE}`, background: 'rgba(17,20,28,0.88)' }}>
-                  {z.text}
-                </div>
-              )}
-            </div>
+            <div key={`z${i}`} className="absolute rounded-sm" style={{ left: z.x1, top: z.y1, width: Math.max(2, z.x2 - z.x1), height: Math.max(2, z.y2 - z.y1),
+              border: `1.5px solid ${MARK_ZONE}`, background: 'rgba(91,141,239,0.12)' }} />
           ))}
-          {overlay.lines.map((l, i) => (
-            <div key={`l${i}`} className="absolute whitespace-nowrap rounded px-1.5 py-[1px] text-[11px] font-medium text-text-bright"
-              style={{ right: `calc(100% - ${overlay.plotRight - 6}px)`, top: l.y, border: `1px solid ${MARK_LINE}`, background: 'rgba(17,20,28,0.88)' }}>
-              {l.text}
-            </div>
+          {overlay.points.map((p, i) => p.box && (
+            // 连线: 从点到说明框最近的一角
+            <svg key={`c${i}`} className="absolute inset-0" width="100%" height="100%">
+              <line x1={p.x} y1={p.y} x2={Math.max(p.box.x, Math.min(p.x, p.box.x + p.box.w))} y2={p.box.y + (p.box.y > p.y ? 0 : p.box.h)}
+                stroke={MARK_POINT} strokeWidth="1" />
+            </svg>
           ))}
-          {overlay.points.map((p, i) => p.text && (
-            <div key={`p${i}`}>
-              <div className="absolute" style={{ left: p.x - 0.5, top: Math.min(p.py, p.y), width: 1, height: Math.abs(p.y - p.py), background: MARK_POINT }} />
-              <div className="absolute whitespace-nowrap rounded px-1.5 py-[1px] text-[11px] font-medium text-text-bright"
-                style={{ ...(p.x > overlay.plotRight * 0.6 ? { right: `calc(100% - ${p.x + 6}px)` } : { left: p.x - 6 }), top: p.y,
-                  border: `1px solid ${MARK_POINT}`, background: 'rgba(17,20,28,0.88)' }}>
-                {p.text}
+          {[...overlay.zones.map(z => [z, MARK_ZONE]), ...overlay.points.map(p => [p, MARK_POINT]), ...overlay.lines.map(l => [l, MARK_LINE])]
+            .filter(([o]) => o.box && o.text)
+            .map(([o, color], i) => (
+              <div key={`b${i}`} className="absolute whitespace-nowrap rounded px-1.5 text-[11px] leading-[18px] font-medium text-text-bright"
+                style={{ left: o.box.x, top: o.box.y, border: `1px solid ${color}`, background: 'rgba(17,20,28,0.9)' }}>
+                {o.text}
               </div>
-            </div>
-          ))}
+            ))}
         </div>
       )}
       {/* 图例 / 悬浮读数 */}
