@@ -73,8 +73,12 @@ def _is_a_share_trading_day(d: date) -> bool:
 
 
 def _is_market_trading_day(d: date, market: str) -> bool:
+    """场外基金在国内渠道申购, 要国内是工作日才受理; 海外市场的基金(QDII 等)还要底层市场开市。
+    所以非 A 股市场 = 国内工作日 且 当地开市, 国庆、中秋这类国内假期即使美股开市也不扣款。"""
+    if not _is_a_share_trading_day(d):
+        return False
     if market == "CN":
-        return _is_a_share_trading_day(d)
+        return True
     cal = _get_ec_calendar(market)
     if cal is None:
         # exchange_calendars 不可用 → 兜底用 A 股日历, 至少不写错单
