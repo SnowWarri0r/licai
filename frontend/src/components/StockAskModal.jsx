@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import AskInput from './ask/AskInput'
 import { MiniMarkdown, DraftAnswer, draftText, sharedPrefix, markFailed, SourcesBlock, ToolCallStrip, startRun, startDeepDive, followRun, liveRuns, cancelRun,
          cancelTask } from './askShared'
 import { TaskStrip, TaskCard, InterjectList } from './AgentTasks'
@@ -423,11 +424,9 @@ export default function StockAskModal({ stock, onClose, initialQuestion = '' }) 
         {/* 输入 */}
         <div className="shrink-0 border-t border-border px-4 py-3">
           <TaskStrip tasks={tasks} onCancel={(id) => { cancelTask(id); setTasks(ts => ts.map(t => t.task_id === id ? { ...t, status: 'cancelled' } : t)) }} />
-          <div className="flex gap-2">
-            <input value={q} onChange={e => setQ(e.target.value)} autoFocus
-              onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) send() }}
-              placeholder={loading ? '补充或追问: 它做完当前这一步就会看到' : `问点 ${stock.name} 的事 例: 今天为什么这么走 / 量价怎么看`}
-              className="flex-1 text-[12px] px-3 py-2 rounded-lg bg-surface-3 border border-border text-text placeholder:text-text-muted focus:border-accent/50 outline-none disabled:opacity-50" />
+          <div className="flex items-end gap-2">
+            <AskInput value={q} onChange={setQ} onSubmit={() => send()} autoFocus
+              placeholder={loading ? '补充或追问: 它做完当前这一步就会看到' : `问点 ${stock.name} 的事 例: 今天为什么这么走 / 量价怎么看`} />
             <button onClick={() => send()} disabled={!q.trim()}
               className="text-[12px] px-3.5 py-2 rounded-lg bg-accent/20 text-accent border border-accent/40 hover:bg-accent/30 disabled:opacity-40 disabled:cursor-not-allowed">
               {loading ? '补充' : '问'}
@@ -440,7 +439,7 @@ export default function StockAskModal({ stock, onClose, initialQuestion = '' }) 
             )}
           </div>
           <div className="text-[10px] text-text-muted pt-2 mt-2 border-t border-border-subtle">
-            纯客观解读，不构成任何买卖建议
+            Enter 发送 · Shift+Enter 换行 · 纯客观解读，不构成任何买卖建议
             {loading && ' · 关掉抽屉它也会在后台跑完并进历史; 跑的时候可以接着补充'}
           </div>
         </div>

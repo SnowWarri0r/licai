@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { fetchJSON } from '../hooks/useApi'
+import AskInput from './ask/AskInput'
 import { MiniMarkdown, DraftAnswer, draftText, sharedPrefix, markFailed, SourcesBlock, ToolCallStrip, startRun, followRun, liveRuns, cancelRun,
          listTasks, cancelTask } from './askShared'
 import { TaskStrip, TaskCard, InterjectList } from './AgentTasks'
@@ -423,7 +424,7 @@ export default function StockAsk({ page = false }) {
           ))}
         </div>
       )}
-      <div className="flex gap-2 shrink-0">
+      <div className="flex items-end gap-2 shrink-0">
         <input ref={fileRef} type="file" accept="image/*" multiple className="hidden"
           onChange={e => { addImages(e.target.files); e.target.value = '' }} />
         <button onClick={() => fileRef.current?.click()} disabled={loading} title="发图给 AI 看(截图/K线/持仓)"
@@ -432,10 +433,8 @@ export default function StockAsk({ page = false }) {
             <rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="M21 16l-5-5L5 20" />
           </svg>
         </button>
-        <input value={q} onChange={e => setQ(e.target.value)} onPaste={onPaste}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) send() }}
-          placeholder={loading ? '补充或追问: 它做完当前这一步就会看到' : '例: 这周市场什么风格 / 金钼股份为什么涨 / 也可贴图问'}
-          className="flex-1 text-[12px] px-3 py-2 rounded-lg bg-surface-3 border border-border text-text placeholder:text-text-muted focus:border-accent/50 outline-none disabled:opacity-50" />
+        <AskInput value={q} onChange={setQ} onSubmit={() => send()} onPaste={onPaste}
+          placeholder={loading ? '补充或追问: 它做完当前这一步就会看到' : '例: 这周市场什么风格 / 金钼股份为什么涨 / 也可贴图问'} />
         <button onClick={() => send()} disabled={loading ? !q.trim() : (!q.trim() && !pendImgs.length)}
           className="text-[12px] px-3.5 py-2 rounded-lg bg-accent/20 text-accent border border-accent/40 hover:bg-accent/30 disabled:opacity-40 disabled:cursor-not-allowed">
           {loading ? '补充' : '问'}
@@ -448,7 +447,7 @@ export default function StockAsk({ page = false }) {
         )}
       </div>
       <div className="text-[10px] text-text-muted pt-2.5 mt-2 border-t border-border-subtle">
-        Agent 自取行情/走势/新闻/大盘情绪后客观解读 · 可发图(截图/K线/持仓)让它看 · 纯解读不构成任何买卖建议
+        Enter 发送 · Shift+Enter 换行 · Agent 自取行情/走势/新闻/大盘情绪后客观解读 · 可发图(截图/K线/持仓)让它看 · 纯解读不构成任何买卖建议
         {loading && ' · 这一轮跑在后台, 切页/关页都不打断, 答完自动进历史; 跑的时候可以接着补充'}
       </div>
     </div>
