@@ -193,6 +193,13 @@ class TradePrimitive {
   setTrades(trades) { this.trades = trades; this._req?.() }
 }
 
+// 两图共用的时间轴参数(双向同步, 必须一致)。fixLeftEdge: 最早一根钉在左沿, 拖不出左侧空白
+// (续加载更早历史靠可见范围贴近左沿触发, 不受影响)。maxBarSpacing: 放大上限 —— 蜡烛实体
+// 宽 ≈ 间距的 80%, 间距放到几十像素时相邻实体之间会露出很宽的空隙, 而量柱几乎贴着画, 上下观感
+// 不一致; 20px 时实体 16px、空隙 4px, 与券商软件放到最大时的密度相当。
+const TIME_SCALE = { borderColor: 'rgba(255,255,255,0.08)', rightOffset: 4, minBarSpacing: 1.5,
+                     maxBarSpacing: 20, fixLeftEdge: true }
+
 // 券商式可拖动/缩放 K线(TradingView lightweight-charts): 蜡烛 + 量能 + MA5/10/20, 滚轮缩放/拖动平移/十字光标。
 // cost / actions: 持有该票时画成本线与买卖点(榜单里的票没持仓就都为空, 什么也不画)。
 // ⚠️ 两者走 ref + 独立 effect 重画, **不进主 effect 依赖** —— 否则改一下成本/流水
@@ -388,7 +395,7 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
         horzLine: { color: 'rgba(200,168,118,0.5)', width: 1, style: 2 } },
       rightPriceScale: { borderColor: 'rgba(255,255,255,0.08)', scaleMargins: { top: 0.08, bottom: 0.06 } },
       // 日期轴交给下方量/额副图统一显示, 主图隐掉避免上下两条重复
-      timeScale: { borderColor: 'rgba(255,255,255,0.08)', rightOffset: 4, minBarSpacing: 1.5, visible: false },
+      timeScale: { ...TIME_SCALE, visible: false },
     })
     chartRef.current = chart
     const candle = chart.addSeries(CandlestickSeries, {
@@ -419,6 +426,18 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
       } catch { /* 尺寸未就绪/系列已销毁 */ }
       xhairRef.current = false
     }
+    // 光标源: 鼠标所在的那张图才是源头。setCrosshairPosition 会在下一帧让目标图再发一次
+    // crosshairMove(此时上面的同步锁早已释放), 若目标图照常回传, 源图的横线就被拉到柱顶/收盘价,
+    // 下一次鼠标移动又拉回鼠标处 —— 横线在两处来回跳, 盖住最新值标签时就是红黑交替闪烁。
+    // 所以非源图收到的事件一律不回传。离开时清空, 让离开那一下的清除事件照常同步出去。
+    let pointerOn = null
+    const track = (el, name) => {
+      if (!el) return
+      el.addEventListener('pointerenter', () => { pointerOn = name })
+      el.addEventListener('pointerleave', () => { if (pointerOn === name) pointerOn = null })
+    }
+    track(wrapRef.current, 'main')
+    track(volWrapRef.current, 'vol')
 
     const fillPriceLegend = (key) => {
       const arr = barsRef.current
@@ -449,8 +468,7 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
           horzLine: { color: 'rgba(200,168,118,0.5)', width: 1, style: 2 } },
         // bottom 留一点: 0 刻度紧贴容器下沿会被裁掉半截(副图还要分一截高度给日期轴)
         rightPriceScale: { borderColor: 'rgba(255,255,255,0.08)', scaleMargins: { top: 0.12, bottom: 0.10 } },
-        timeScale: { borderColor: 'rgba(255,255,255,0.08)', rightOffset: 4, minBarSpacing: 1.5,
-          visible: true, timeVisible: false },
+        timeScale: { ...TIME_SCALE, visible: true, timeVisible: false },
         // 副图纵轴不给拖: 量柱看的是相对高低, 手工量程没有用处, 却一拖就退出自动量程
         // (再切「量↔额」量级差 5 个数量级, 柱子被压平)。时间轴照旧可拖可缩, 与主图同步。
         handleScale: { mouseWheel: true, pinch: true,
@@ -507,6 +525,7 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
       requestAnimationFrame(alignScales)
 
       volChart.subscribeCrosshairMove(param => {
+        if (pointerOn === 'main') return                  // 主图同步过来的, 不回传
         if (!param.time) { setVolLegend(null); syncXhair(chart, candle, null); updateChips(null); return }
         const key = timeKey(param.time)
         updateChips(key)
@@ -519,6 +538,7 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
 
     // 十字光标 → 顶部图例(日期/OHLC/较昨收涨跌%) + 副图那行的量/额
     chart.subscribeCrosshairMove(param => {
+      if (pointerOn === 'vol') return                     // 副图同步过来的, 不回传
       if (!param.time) {
         setLegend(null); setVolLegend(null)
         syncXhair(volChart, volSeriesRef.current, null)
