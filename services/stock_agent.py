@@ -2886,6 +2886,34 @@ async def _tool_handbook_search(query: str = "", chapter: str = "") -> dict:
             "说明": "手册规则=某位短线作者的交易纪律主张(articles=多少篇文章出现, span=年份); era 非空表示与当时制度绑定、现在可能失效"}
 
 
+async def _tool_rule_library_search(query: str = "", system: str = "") -> dict:
+    """查本机交易规则库(可选接入, 见 services/rule_library.py)。"""
+    from services import rule_library as rl
+    if not rl.rules():
+        return {"error": "本机未接入交易规则库"}
+    q = (query or "").strip()
+    if not q:
+        return {"error": "query 必填"}
+    hits = await asyncio.to_thread(rl.search, q, (system or "").strip(), 8)
+    return {"stance": "opinion", "query": q, "rules": hits,
+            "说明": "规则库=按打法体系(打板/波段/低吸/复盘/通用)整理的交易规则与主题卡片; confidence=整理时对原意把握的程度; "
+                    "主题卡片的 premise=适用前提, invalid_when=失效条件, recent_change=2023 年后的变化"}
+
+
+async def _tool_rule_library_notes(query: str = "", since: str = "", until: str = "", doc_id: str = "") -> dict:
+    """在规则库附带的原文里检索, 或按 doc_id 读一篇全文。"""
+    from services import rule_library as rl
+    if doc_id:
+        d = await asyncio.to_thread(rl.read_note, doc_id.strip())
+        return {"stance": "opinion", "note": d} if d else {"error": f"没有 {doc_id}"}
+    q = (query or "").strip()
+    if not q:
+        return {"error": "query 或 doc_id 必填"}
+    hits = await asyncio.to_thread(rl.search_notes, q, (since or "").strip(), (until or "").strip(), 8)
+    return {"stance": "opinion", "query": q, "notes": hits,
+            "说明": "原文=一位短线作者的历年复盘文章, excerpt 是命中段落(【】为命中词); 要看全文传 doc_id"}
+
+
 async def _tool_zsxq_search(keyword: str = "") -> dict:
     """在已选星球里全文搜(服务端 RAG 语义匹配, 会漏召也会误召, 只当线索)。"""
     from services import zsxq_client as z
@@ -3556,6 +3584,10 @@ _TOOLS = [
      "input_schema": {"type": "object", "properties": {"days": {"type": "integer", "description": "回看天数, 1-7, 默认 1"}, "all_authors": {"type": "boolean", "description": "默认取全部作者; 传 false 则只要星主及合伙人的帖"}}}},
     {"name": "search_handbook", "description": "查本机交易纪律手册: 一位短线作者多年文章提炼出的规则(情境/做法/理由/边界/原文摘录)。用户问某种情境的纪律或打法(如 炸板怎么处理、止损怎么定、情绪高潮次日、踏空了怎么办、仓位怎么分)、或复盘某笔操作想对照成熟交易纪律时用。返回 stance=opinion, 按 [手册观点] 标注, 说明是作者的主张、出现过几篇; era 非空的规则注明是当年制度下的做法。只作纪律对照与复盘参考, 落到用户个股的具体操作由用户自己决定。",
      "input_schema": {"type": "object", "properties": {"query": {"type": "string", "description": "情境或关键词, 如 炸板 卖出 / 止损 / 情绪高潮 / 空仓"}, "chapter": {"type": "string", "description": "可选, 限定章: 心法/选股/买点/卖点与止损风控/仓位与复盘方法/情绪周期/题材与板块/盘面观察"}}, "required": ["query"]}},
+    {"name": "search_rule_library", "description": "查本机交易规则库: 按打法体系(打板/波段/低吸/复盘/通用)整理的几千条交易规则, 外加按主题归纳的规则卡片(带适用前提、失效条件和 2023 年后的变化)。用户问某种打法或情境的具体规则(如 打板的出击和滚蛋条件、波段买点、低吸位置、复盘步骤、量化行情怎么应对)时用; 与 search_handbook 互为补充, 两者都可查。返回 stance=opinion, 按 [规则库] 标注并说明属于哪个体系; 落到用户个股的具体操作由用户自己决定。",
+     "input_schema": {"type": "object", "properties": {"query": {"type": "string", "description": "情境或关键词, 如 炸板 / 波段 买点 / 冰点 修复"}, "system": {"type": "string", "description": "可选, 限定体系: 打板/波段/低吸/复盘/通用/主题卡片"}}, "required": ["query"]}},
+    {"name": "search_rule_notes", "description": "在规则库附带的原文(一位短线作者 2017 年以来的复盘文章)里全文检索, 看作者在什么时候、什么行情下讲过某个说法; 或传 doc_id 读一篇全文。用户想看某条规则的出处、某个说法的原话、某段时间作者怎么看时用。空格分隔的多个词须出现在同一段。返回 stance=opinion, 按 [规则库原文] 标注并带日期。",
+     "input_schema": {"type": "object", "properties": {"query": {"type": "string", "description": "检索词, 如 一字定方向 / 量化 冰点"}, "since": {"type": "string", "description": "可选, 起始日期 YYYY-MM-DD"}, "until": {"type": "string", "description": "可选, 截止日期 YYYY-MM-DD"}, "doc_id": {"type": "string", "description": "可选, 读这一篇全文(取自检索结果)"}}}},
     {"name": "search_zsxq", "description": "在已接入的知识星球里全文搜关键词(个股名/题材/概念), 看社群里有没有人讲过它。服务端语义搜索, 会漏召也会误召, 只当线索; 返回 stance=opinion, 按 [星球观点] 标注, 不作为数字依据、不转成买卖建议。",
      "input_schema": {"type": "object", "properties": {"keyword": {"type": "string", "description": "搜索词, 如 股票名/题材词"}}, "required": ["keyword"]}},
     {"name": "read_zsxq_file", "description": "读知识星球某个附件的正文(券商研报/会议记录 docx·pdf)。get_zsxq_digest 返回的帖子里带 附件列表(file_id + 名称), 想看某份研报讲了什么就用它取正文。内容是第三方研报, 只按要点提炼转述(讲了什么/关键数字/结论), 不整篇复述; 扫描件取不到文字会如实说明。",
@@ -3675,6 +3707,8 @@ _EXECUTORS = {
     "get_zsxq_digest": lambda a: _tool_zsxq_digest(a.get("days", 1), a.get("all_authors")),
     "search_zsxq": lambda a: _tool_zsxq_search(a.get("keyword", "")),
     "search_handbook": lambda a: _tool_handbook_search(a.get("query", ""), a.get("chapter", "")),
+    "search_rule_library": lambda a: _tool_rule_library_search(a.get("query", ""), a.get("system", "")),
+    "search_rule_notes": lambda a: _tool_rule_library_notes(a.get("query", ""), a.get("since", ""), a.get("until", ""), a.get("doc_id", "")),
     "read_zsxq_file": lambda a: _tool_zsxq_file(a.get("file_id", ""), a.get("name", "")),
     "get_thesis": lambda a: _tool_get_thesis(a.get("code", "")),
     "get_asset_allocation": lambda a: _tool_asset_allocation(),
@@ -3832,6 +3866,14 @@ async def _active_tools() -> list:
     except Exception:
         tools = [t for t in tools if t.get("name") != "search_handbook"]
     try:
+        from services import rule_library
+        if not rule_library.rules():
+            tools = [t for t in tools if t.get("name") != "search_rule_library"]
+        if rule_library._notes_db() is None:
+            tools = [t for t in tools if t.get("name") != "search_rule_notes"]
+    except Exception:
+        tools = [t for t in tools if t.get("name") not in ("search_rule_library", "search_rule_notes")]
+    try:
         from services.providers import gateway
         caps = await gateway.capabilities()
     except Exception:
@@ -3890,7 +3932,7 @@ _TOOL_CN = {
     "get_news": "查新闻", "get_intraday": "查分时", "get_announcements": "查公告", "get_fund_flow": "查资金流", "get_lhb": "查龙虎榜", "get_seat_history": "查席位历史", "get_deep_lhb": "查深度龙虎榜",
     "get_company_profile": "查公司主营", "get_red_flags": "查红线风险", "screen_quality": "跑去劣筛选", "get_capital_allocation": "查资本配置", "get_stock_concepts": "查所属概念", "get_fundamentals": "查基本面", "get_commodity": "查商品价",
     "get_peers": "同行对比", "get_shareholders": "查股东解禁",
-    "get_holdings": "看持仓", "get_today_pnl": "看今日盈亏", "get_zsxq_digest": "读星球", "search_zsxq": "搜星球", "search_handbook": "查纪律手册", "read_zsxq_file": "读星球附件", "get_thesis": "看买入逻辑", "get_asset_allocation": "看资产配置", "get_trades": "查成交记录", "get_market_sentiment": "看大盘情绪", "get_market_review": "复盘强势股", "get_inst_flow": "查机构动向", "get_earnings": "查业绩预告",
+    "get_holdings": "看持仓", "get_today_pnl": "看今日盈亏", "get_zsxq_digest": "读星球", "search_zsxq": "搜星球", "search_handbook": "查纪律手册", "search_rule_library": "查规则库", "search_rule_notes": "查规则库原文", "read_zsxq_file": "读星球附件", "get_thesis": "看买入逻辑", "get_asset_allocation": "看资产配置", "get_trades": "查成交记录", "get_market_sentiment": "看大盘情绪", "get_market_review": "复盘强势股", "get_inst_flow": "查机构动向", "get_earnings": "查业绩预告",
     "get_sector_momentum": "看板块动量", "get_hot_rank": "看资金热度",
     "get_hot_concepts": "看热门概念", "get_board_stocks": "查板块龙头", "get_market_news": "看政策快讯", "web_search": "联网搜索",
     "get_chain_quote": "产业链量价", "read_url": "读网页全文", "get_global_indices": "看全球指数", "get_coiled_stocks": "扫横盘蓄势",

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/logo.svg" width="112" alt="licai">
+<img src="docs/logo.svg" width="112" alt="laicai">
 
-# licai
+# laicai
 
 **A self-hosted personal asset dashboard and market analysis tool**
 
@@ -30,7 +30,7 @@ Everything it outputs is objective information and structural description. It ne
 
 ## Why
 
-Broker and bank apps only show the assets held on their own platform, so consolidating across platforms is manual work; spreadsheets lack market data and analysis. licai brings positions from every platform into one interface, computes cost, P&L and risk exposure with consistent conventions, and adds market data and review tools on top.
+Broker and bank apps only show the assets held on their own platform, so consolidating across platforms is manual work; spreadsheets lack market data and analysis. laicai brings positions from every platform into one interface, computes cost, P&L and risk exposure with consistent conventions, and adds market data and review tools on top.
 
 Three design principles:
 
@@ -129,7 +129,7 @@ The dashboard also provides class and sub-class pie charts, concentration warnin
 
 <h3 id="otc-fund-nav-estimates">Intraday estimates for OTC funds</h3>
 
-OTC fund NAVs are published at T+1, so intraday values have to be estimated. licai uses two layers:
+OTC fund NAVs are published at T+1, so intraday values have to be estimated. laicai uses two layers:
 
 1. **Top-10 weighting**: weight the real-time moves of the fund's top-10 quarterly holdings and report the share of NAV they cover.
 2. **Regression**: for each fund, fit a ridge regression over its latest 120 NAV days against a set of indices and ETFs (CSI 300, CSI 1000, ChiNext, STAR 50, Hang Seng, Hang Seng Tech, Nasdaq-100, S&P 500, PHLX Semiconductor, SGE gold) plus the top-10 weighting itself. It replaces layer 1 once enough history exists.
@@ -360,14 +360,14 @@ A Q&A agent for questions about stocks and the market, money flows, industry cha
 | Your data | Holdings (same prices, values and P&L as the dashboard), trades, cost, realized P&L, days held, today's P&L, look-through exposure, watcher findings |
 | Industry chain | For a chain question, finds representative companies per segment online and builds a batch price-volume table |
 
-About 50 base tools; [Knowledge Planet](#knowledge-planet) adds 3, the [trading handbook](#trading-handbook) adds 1, and an [extension data source](#extension-data-sources-provider) adds 4. HK and US stocks are recognized by `HK.` / `US.` prefixes or uppercase US tickers.
+About 50 base tools; [Knowledge Planet](#knowledge-planet) adds 3, the [trading handbook](#trading-handbook) adds 1, the [rule library](#rule-library) adds 2, and an [extension data source](#extension-data-sources-provider) adds 4. HK and US stocks are recognized by `HK.` / `US.` prefixes or uppercase US tickers.
 
 ![Industry chain table](docs/screenshots/06-chain-quote.png)
 
 **Answer conventions** (built into the system prompt)
 
 - Price and volume are the primary evidence; money-flow data is supporting evidence, and divergence is stated explicitly.
-- Key numbers carry a source tier: `[实测]` local tools, `[联网]` web results with clickable source markers, `[待核实]` unverified; Knowledge Planet content is tagged `[星球观点]` and handbook rules `[手册观点]`; neither is used as numeric evidence.
+- Key numbers carry a source tier: `[实测]` local tools, `[联网]` web results with clickable source markers, `[待核实]` unverified; Knowledge Planet content is tagged `[星球观点]`, handbook rules `[手册观点]`, and rule-library content `[规则库]` / `[规则库原文]`; none is used as numeric evidence.
 - Recent events are kept apart from background; on non-trading days data is anchored to the latest trading day.
 - US pre-market, after-hours and regular-session prices are reported separately.
 - Output is objective information only, with no buy, sell, position-size or price-target advice.
@@ -488,7 +488,7 @@ If overseas endpoints (LLM APIs, exchanges, Yahoo) need a proxy, set it under "�
 
 <h3 id="tdx-data-source">TDX data source</h3>
 
-Intraday charts, weekly / monthly K-lines, the order book and tick trades rely on a locally deployed TDX (Tongdaxin) market-data protocol server. [SnowWarri0r/tdx-api](https://github.com/SnowWarri0r/tdx-api) is recommended: it fixes market prefixes for some ETFs and the `kline-history` date range, and makes the port configurable. licai always sends explicit `sh` / `sz` / `bj` prefixes, so upstream also works.
+Intraday charts, weekly / monthly K-lines, the order book and tick trades rely on a locally deployed TDX (Tongdaxin) market-data protocol server. [SnowWarri0r/tdx-api](https://github.com/SnowWarri0r/tdx-api) is recommended: it fixes market prefixes for some ETFs and the `kline-history` date range, and makes the port configurable. laicai always sends explicit `sh` / `sz` / `bj` prefixes, so upstream also works.
 
 ```bash
 export TDX_BASE_URL=http://localhost:8080    # or tdx_base_url in config.py
@@ -520,6 +520,16 @@ Optionally reads a local Markdown handbook (default `~/data/handbook.md`, overri
 - **Q&A agent**: adds `search_handbook`, which looks up rules by situation or keyword; results are tagged `[手册观点]`, and rules tied to a past regulation are labeled as such.
 
 Without the file both work as before, and the review uses its built-in principles.
+
+<h3 id="rule-library">Rule library</h3>
+
+Optionally reads a local rule-library directory (default `~/data/rule-library`, override with `LICAI_RULE_LIBRARY`). All three parts are optional:
+
+- `rules.json`: rules grouped by trading style (limit-up chasing / swing / dip buying / review / general), each with category, title, text, timing, confidence and tags;
+- `themes.json`: topic cards with premises, invalidation conditions and recent changes;
+- `notes.sqlite`: the source articles behind the rules, with an FTS5 full-text index.
+
+Field formats are documented in `services/rule_library.py`. The library is read locally and never shipped with the repository. When present, the Q&A agent gains two tools: `search_rule_library` looks up rules and cards by situation or keyword, optionally within one style; `search_rule_notes` searches the source articles by term and date range, or reads one in full by `doc_id`. Results are tagged `[规则库]` and `[规则库原文]`. Without the directory neither tool appears.
 
 <h3 id="extension-data-sources-provider">Extension data sources (provider)</h3>
 
@@ -710,7 +720,7 @@ Both suites run offline in a few seconds; please make sure they pass before open
 
 [GNU AGPL-3.0](./LICENSE)
 
-licai is a complete application rather than a library; AGPL requires modified versions offered as a network service to be open-sourced as well. Self-hosting and personal modification are unrestricted.
+laicai is a complete application rather than a library; AGPL requires modified versions offered as a network service to be open-sourced as well. Self-hosting and personal modification are unrestricted.
 
 ## Star History
 
