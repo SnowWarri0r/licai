@@ -17,8 +17,8 @@ export function AttributionSection() {
       </p>
       <p className="text-[11.5px] text-text-muted leading-relaxed mt-1">
         本项目以 AGPL-3.0 开源：{' '}
-        <a href="https://github.com/SnowWarri0r/licai" target="_blank" rel="noreferrer"
-          className="text-accent hover:underline">github.com/SnowWarri0r/licai</a>
+        <a href="https://github.com/SnowWarri0r/laicai" target="_blank" rel="noreferrer"
+          className="text-accent hover:underline">github.com/SnowWarri0r/laicai</a>
       </p>
     </div>
   )

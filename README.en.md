@@ -9,7 +9,7 @@
 China A-shares · HK/US stocks · funds · bank wealth products · cash · digital assets · trading bots in one dashboard;<br>
 plus a market Q&A agent, a background watcher, market-wide rankings, sector and sentiment analysis, and performance review
 
-[![release](https://img.shields.io/github/v/release/SnowWarri0r/licai?style=flat-square&label=release&color=c8a876&labelColor=201f2a)](https://github.com/SnowWarri0r/licai/releases) [![license](https://img.shields.io/github/license/SnowWarri0r/licai?style=flat-square&color=85a0b4&labelColor=201f2a)](./LICENSE) [![stars](https://img.shields.io/github/stars/SnowWarri0r/licai?style=flat-square&color=d4a05c&labelColor=201f2a)](https://github.com/SnowWarri0r/licai/stargazers) [![last commit](https://img.shields.io/github/last-commit/SnowWarri0r/licai?style=flat-square&color=5fa86c&labelColor=201f2a)](https://github.com/SnowWarri0r/licai/commits/main)
+[![release](https://img.shields.io/github/v/release/SnowWarri0r/laicai?style=flat-square&label=release&color=c8a876&labelColor=201f2a)](https://github.com/SnowWarri0r/laicai/releases) [![license](https://img.shields.io/github/license/SnowWarri0r/laicai?style=flat-square&color=85a0b4&labelColor=201f2a)](./LICENSE) [![stars](https://img.shields.io/github/stars/SnowWarri0r/laicai?style=flat-square&color=d4a05c&labelColor=201f2a)](https://github.com/SnowWarri0r/laicai/stargazers) [![last commit](https://img.shields.io/github/last-commit/SnowWarri0r/laicai?style=flat-square&color=5fa86c&labelColor=201f2a)](https://github.com/SnowWarri0r/laicai/commits/main)
 
 [![Python](https://img.shields.io/badge/Python-3.9+-c8a876?style=flat-square&labelColor=201f2a&logo=python&logoColor=c8a876)](https://www.python.org/) [![FastAPI](https://img.shields.io/badge/FastAPI-backend-7a9b8e?style=flat-square&labelColor=201f2a&logo=fastapi&logoColor=7a9b8e)](https://fastapi.tiangolo.com/) [![React](https://img.shields.io/badge/React_+_Vite-frontend-85a0b4?style=flat-square&labelColor=201f2a&logo=react&logoColor=85a0b4)](https://react.dev/) [![SQLite](https://img.shields.io/badge/SQLite-local--first-d4a05c?style=flat-square&labelColor=201f2a&logo=sqlite&logoColor=d4a05c)](https://www.sqlite.org/) [![PWA](https://img.shields.io/badge/PWA-installable-5fa86c?style=flat-square&labelColor=201f2a)](#tech-stack)
 
@@ -41,8 +41,8 @@ Three design principles:
 ## Quick start
 
 ```bash
-git clone https://github.com/SnowWarri0r/licai
-cd licai
+git clone https://github.com/SnowWarri0r/laicai
+cd laicai
 
 # Backend
 python3 -m venv venv && source venv/bin/activate

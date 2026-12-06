@@ -19,7 +19,7 @@ import sys
 import urllib.request
 from datetime import datetime, timezone
 
-REPO = os.environ.get("GITHUB_REPOSITORY", "SnowWarri0r/licai")
+REPO = os.environ.get("GITHUB_REPOSITORY", "SnowWarri0r/laicai")
 DATA = os.environ.get("STAR_DATA", "docs/star-history.json")
 
 W, H = 760, 400
