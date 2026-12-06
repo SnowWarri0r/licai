@@ -436,11 +436,15 @@ On the Review page's "Market → tomorrow" tab, the after-close review runs as e
 - **Stock funnel**: four columns, in order scope, scan, selection and plan.
   - Scope: first-board, consecutive-board and repeat-board pools from the tagging layer, the top 100 by turnover, analyzer daily lists and your watchlist.
   - Scan: risk-flagged, in main theme, outside main theme.
-  - Selection: three lanes, aggressive, dip-buy and swing.
-  - Band widths follow stock counts. Click a node to list its stocks; click a stock to see its path and reasons, and place it in a lane.
+  - Selection: stocks in the main theme go to "candidates"; once placed in the aggressive, dip-buy or swing lane they are grouped by lane. Risk-flagged and off-theme stocks stop at the scan column.
+  - Band widths follow stock counts. Click a node to list its stocks with the first one selected: the left column shows its path, reasons and lane buttons; the right column shows the review day's intraday chart and the daily K-line. Use ↑ ↓ to step through the list.
 - **Position rules**: you maintain an "environment × sentiment → next-day position cap per lane" table; the first matching row wins. Without rules the caps show "not set".
 
 Labels and caps are objective derivations under your own rules, not trading advice.
+
+![Review panorama](docs/screenshots/16-review-panorama.png)
+
+![Review panorama with a stock selected](docs/screenshots/17-panorama-stock.png)
 
 <h3 id="llm">LLM</h3>
 
