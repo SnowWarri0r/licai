@@ -199,8 +199,9 @@ const TIME_SCALE = { borderColor: 'rgba(255,255,255,0.08)', rightOffset: 4, minB
 
 // 自绘蜡烛(自定义系列): 内置蜡烛的实体宽固定为间距的约 80%, 放大后相邻实体间露出十几像素
 // 的空隙, 而下方量柱只隔 1px, 上下对不上。这里实体宽 = 间距 − 1~3px, 与量柱同样紧凑。
-// 数据形状与内置蜡烛相同(open/high/low/close + 逐根 color), 所以买卖点 marker、价格线、
-// 图元、自动量程照常工作。
+// 数据形状与内置蜡烛相同(open/high/low/close), 所以买卖点 marker、价格线、图元、自动量程照常
+// 工作。颜色在这里按 isUpBar(含上一根收盘)现算: 图表库续加载历史重设数据后, 交给渲染器的数据行
+// 不保证还带着逐根 color 字段, 依赖它会整片退成默认红。
 class KCandleRenderer {
   constructor() { this._data = null }
   draw(target, priceToCoordinate) {
@@ -215,11 +216,12 @@ class KCandleRenderer {
       for (let i = d.visibleRange.from; i < d.visibleRange.to; i++) {
         const b = d.bars[i], o = b.originalData
         if (o?.close == null) continue
+        const prev = i > 0 ? d.bars[i - 1].originalData : null
         const yo = priceToCoordinate(o.open), yc = priceToCoordinate(o.close)
         const yh = priceToCoordinate(o.high), yl = priceToCoordinate(o.low)
         if (yo == null || yc == null || yh == null || yl == null) continue
         const x = Math.round(b.x * hr)
-        ctx.fillStyle = o.color || UP
+        ctx.fillStyle = isUpBar(o, prev?.close == null ? null : prev) ? UP : DOWN
         const top = Math.round(yh * vr), bot = Math.round(yl * vr)
         ctx.fillRect(x - Math.floor(wickW / 2), top, wickW, Math.max(1, bot - top))
         const bt = Math.round(Math.min(yo, yc) * vr), bb = Math.round(Math.max(yo, yc) * vr)
