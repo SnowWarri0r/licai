@@ -323,11 +323,13 @@ The summary appears under Review → Today and is pushed to Feishu if configured
 
 <h3 id="review">Review</h3>
 
+The Review page has two tabs. "Market → tomorrow" holds the market overview at close, holiday context, the [review panorama](#review-panorama) and trade plans; "My trades" holds today's attribution, period statistics, the AI review and [entry review](#entry-review). The equity curve and correlation matrix live on the Performance page.
+
 - **Equity curve**: daily portfolio value rebuilt from trades and price history, shown as a time-weighted return (TWR) against the CSI 300 and other benchmarks from a common start; HK and US holdings add Hang Seng, S&P and Nasdaq benchmarks aligned to each market's calendar. Shows period return, maximum drawdown and excess return. Daily closing snapshots calibrate historical value.
 - **Correlation matrix**: pairwise daily-return correlation of holdings, and each against the CSI 300.
 - **Today's attribution**: portfolio-wide (A-shares, HK/US stocks, funds, digital assets, bots) daily moves with matching news.
 - **Period statistics**: win rate, profit/loss ratio, average holding period and intraday round-trip detection; A-shares and funds counted together, splits not counted as trades.
-- **AI review**: uses the TWR figures above and that day's look-through exposure to assess consistency with your stated discipline. It evaluates only what already happened.
+- **AI review**: uses the TWR figures above and that day's look-through exposure to assess consistency with your stated discipline; with the [trading handbook](#trading-handbook) connected, it checks against the handbook's rules and cites their sources. It evaluates only what already happened.
 - **Market overview at close**: limit counts, failed-limit rate, win rate, highest streak, sectors and styles where money concentrated, leaders, inflow ranking and institutional dragon-tiger activity.
 - **Holiday context**: within 7 trading days before and 5 after the Spring Festival and National Day holidays, shows days until the break and how the CSI 1000 and SSE Composite behaved around the same holiday in past years.
 
