@@ -7,6 +7,8 @@ const ICONS = {
   macro: <><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12v9M4 7.5l8 4.5 8-4.5" /></>,
   news: <><rect x="5" y="4" width="14" height="16" rx="2" /><path d="M8 9h8M8 12h8M8 15h5" /></>,
   review: <><path d="M7 4h8l4 4v12H7zM15 4v4h4M10 13h6M10 16.5h4" /></>,
+  // 复盘全景: 左边一列步骤, 右边分叉的流向
+  panorama: <><path d="M4 5h3M4 12h3M4 19h3" /><path d="M10 12h3l4-6h3M13 12l4 6h3M13 12h7" /></>,
   // AI 记忆: 一页纸上带书签角 —— 记下来的东西
   memory: <><path d="M7 3h10a1 1 0 011 1v17l-6-4-6 4V4a1 1 0 011-1z" /><path d="M10 8h4M10 11h4" /></>,
   ask: <><rect x="4" y="5" width="16" height="12" rx="2" /><path d="M8 21l4-4M8 9h8M8 12h5" /></>,
@@ -32,6 +34,7 @@ export const NAV = [
     { key: 'performance', label: '绩效·基准' },
     { key: 'allocation',  label: '配置建议' },
     { key: 'review',      label: '复盘' },
+    { key: 'panorama',    label: '复盘全景' },
   ] },
   { group: '市场', items: [
     { key: 'open',     label: '开盘·情绪' },

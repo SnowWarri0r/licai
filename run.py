@@ -41,6 +41,7 @@ from api.portfolio_routes import router as portfolio_router
 from api.market_routes import router as market_router
 from api.settings_routes import router as settings_router
 from api.plan_routes import router as plan_router
+from api.panorama_routes import router as panorama_router
 from api.watch_routes import router as watch_router
 from api.assets_routes import router as assets_router
 from api.briefing_routes import router as briefing_router
@@ -209,6 +210,7 @@ app.include_router(portfolio_router)
 app.include_router(market_router)
 app.include_router(settings_router)
 app.include_router(plan_router)
+app.include_router(panorama_router)
 app.include_router(watch_router)
 app.include_router(assets_router)
 app.include_router(briefing_router)

@@ -45,6 +45,7 @@ import AShareSectorGap from './components/AShareSectorGap'
 import AITradeReview from './components/AITradeReview'
 import EntryReview from './components/EntryReview'
 import PeriodReview from './components/PeriodReview'
+import ReviewPanorama from './components/panorama/ReviewPanorama'
 
 // 合法 view key。setView 与 hash 初始化共用 —— 只在初始化校验的话,
 // 运行时传入非法 key(历史上有已删视图的残留调用)会让内容区渲染成空白。
@@ -236,6 +237,14 @@ export default function App() {
         <AITradeReview />
         <PeriodReview />
         <EntryReview />
+      </div>
+    ),
+
+    panorama: () => (
+      <div className={`${PAD} space-y-3 md:space-y-4`}>
+        <CardShell title="复盘全景" sub="环境 → 情绪 → 主线 → 范围 → 扫描 → 消息 → 选择 → 计划 · 系统标签由你确认">
+          <ReviewPanorama />
+        </CardShell>
       </div>
     ),
 
