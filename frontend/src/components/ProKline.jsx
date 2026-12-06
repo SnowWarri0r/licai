@@ -465,10 +465,19 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
     // crosshairMove(此时上面的同步锁早已释放), 若目标图照常回传, 源图的横线就被拉到柱顶/收盘价,
     // 下一次鼠标移动又拉回鼠标处 —— 横线在两处来回跳, 盖住最新值标签时就是红黑交替闪烁。
     // 所以非源图收到的事件一律不回传。离开时清空, 让离开那一下的清除事件照常同步出去。
+    // 被同步的那张图只画竖线: 横线落在该日收盘价/量上, 最新一根时正好压住红色最新价标签,
+    // 把它盖成黑色的光标标签。横线和读数只属于鼠标所在的图。
     let pointerOn = null
+    const horz = (c, on) => {
+      try { c?.applyOptions({ crosshair: { horzLine: { visible: on, labelVisible: on } } }) } catch { /* 已销毁 */ }
+    }
     const track = (el, name) => {
       if (!el) return
-      el.addEventListener('pointerenter', () => { pointerOn = name })
+      el.addEventListener('pointerenter', () => {
+        pointerOn = name
+        const [self, other] = name === 'main' ? [chart, volChartRef.current] : [volChartRef.current, chart]
+        horz(self, true); horz(other, false)
+      })
       el.addEventListener('pointerleave', () => { if (pointerOn === name) pointerOn = null })
     }
     track(wrapRef.current, 'main')
