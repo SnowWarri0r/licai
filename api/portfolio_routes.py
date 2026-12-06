@@ -628,6 +628,36 @@ _ai_review_cache: dict = {}
 _AI_REVIEW_TTL = 1800  # 30min, LLM 调用贵
 
 
+def _handbook_prompt() -> str:
+    """本机接了交易纪律手册时, 给复盘提示词的对照清单; 没接返回空串, 用提示词里的内置原则。"""
+    try:
+        from services import trade_handbook
+        text = trade_handbook.digest_text(40)
+    except Exception:
+        return ""
+    if not text:
+        return ""
+    return ("【交易纪律手册对照】下面是一本短线交易纪律手册里多篇文章反复强调的规则(格式: 规则标题——做法)。"
+            "从中挑出与他这段交易直接相关的 3-6 条, 写进 binchuan 数组: principle 字段原样照抄规则标题, "
+            "verdict 填契合或违背, detail 用他的真实数据对照。只挑他的交易里确有对应行为的规则; "
+            "手册以短线题材打法为背景, 对照的是背后的纪律(计划、止损、仓位、情绪), 对基金定投与长线持仓只取适用的部分。"
+            "不点名出处。\n" + text + "\n")
+
+
+def _attach_handbook_source(items: list) -> list:
+    """binchuan 每条若对上手册规则标题, 附上出处篇数与年份, 前端显示「N 篇 · 年份」。"""
+    try:
+        from services import trade_handbook
+    except Exception:
+        return items
+    for b in items:
+        if isinstance(b, dict):
+            r = trade_handbook.lookup(b.get("principle", ""))
+            if r:
+                b["source"] = {"articles": r["n_articles"], "span": r["span"], "chapter": r["chapter"]}
+    return items
+
+
 def _parse_llm_json(raw):
     import json, re
     txt = (raw or "").strip()
@@ -788,6 +818,7 @@ async def trade_review_ai(period: str = "all", force: int = 0):
             "一致性看整段——同类场景是否同样处理, 连续亏损后打法有没有变形(报复性交易/突然放大金额/该出手时不敢动); "
             "恐慌卖出或拿不住, 多半说明下单时没有预先接受这笔的风险(金额大到亏不起, 或压根没想过会亏); "
             "要求每笔都对是最普遍的心态漏洞——优势只在一串交易上兑现, 把自尊绑在单笔上是变形的起点。这组对照也写进 binchuan 数组。\n"
+            + _handbook_prompt() +
             "【硬规则】严禁任何未来操作指令(该买/该卖/加减仓/止损位/目标价/现在适合), 只复盘已发生, 不编造数字。\n"
             "JSON 输出: {\"summary\":\"一句话点评这段\", \"good\":[\"做对的(用数据)\"], "
             "\"discipline\":[{\"problem\":\"问题\",\"evidence\":\"数据举证\",\"why\":\"什么习惯\"}], "
@@ -809,7 +840,7 @@ async def trade_review_ai(period: str = "all", force: int = 0):
             "summary": parsed.get("summary", ""),
             "good": parsed.get("good", []) if isinstance(parsed.get("good"), list) else [],
             "discipline": parsed.get("discipline", []) if isinstance(parsed.get("discipline"), list) else [],
-            "binchuan": parsed.get("binchuan", []) if isinstance(parsed.get("binchuan"), list) else [],
+            "binchuan": _attach_handbook_source(parsed.get("binchuan", []) if isinstance(parsed.get("binchuan"), list) else []),
             "market_fit": parsed.get("market_fit", "") if isinstance(parsed.get("market_fit"), str) else "",
             "narrative": parsed.get("narrative", ""),
             "n_buy": nb, "n_sell": ns, "n_trades": len(ptrades),
@@ -1039,6 +1070,7 @@ async def trade_review_ai(period: str = "all", force: int = 0):
         "  · 资金形态匹配打法: 高收益高风险打法用固定资金增值(单次投入固定、盈利抽离), 复利资金增值留给低回撤系统; "
         "长久的交易是系统的艺术, 越赢越加码地把复利滚进高波动打法=资金形态错配\n"
         "  针对用户数据, 找出他哪些行为【契合】、哪些【违背】这些原则, 各用他的真实数据举证。\n"
+        + _handbook_prompt() +
         "【硬规则】严禁任何面向未来的操作指令: 不许出现 该买/该卖/加仓/减仓/止损位/目标价/仓位建议/现在适合。"
         "只复盘已发生的行为, 不指挥下一步。不许编造给定数据里没有的票或数字。\n"
         "用 JSON 输出: {\"summary\":\"一句话客观定性(好坏都讲)\", "
@@ -1062,7 +1094,7 @@ async def trade_review_ai(period: str = "all", force: int = 0):
         "summary": parsed.get("summary", ""),
         "good": parsed.get("good", []) if isinstance(parsed.get("good"), list) else [],
         "discipline": parsed.get("discipline", []) if isinstance(parsed.get("discipline"), list) else [],
-        "binchuan": parsed.get("binchuan", []) if isinstance(parsed.get("binchuan"), list) else [],
+        "binchuan": _attach_handbook_source(parsed.get("binchuan", []) if isinstance(parsed.get("binchuan"), list) else []),
         "narrative": parsed.get("narrative", ""),
         "stats": {
             "win_rate": o["win_rate"], "buy_hit_rate": journal["buy_hit_rate"],

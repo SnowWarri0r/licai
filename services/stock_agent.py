@@ -2873,6 +2873,19 @@ async def _tool_zsxq_digest(days: int = 1, all_authors=None) -> dict:
                     "不据此给买卖建议。"}
 
 
+async def _tool_handbook_search(query: str = "", chapter: str = "") -> dict:
+    """查本机交易纪律手册(可选接入, 见 services/trade_handbook.py)。"""
+    from services import trade_handbook as hb
+    if not hb.available():
+        return {"error": "本机未接入交易纪律手册"}
+    q = (query or "").strip()
+    if not q:
+        return {"error": "query 必填"}
+    hits = hb.search(q, (chapter or "").strip(), limit=6)
+    return {"stance": "opinion", "query": q, "rules": hits,
+            "说明": "手册规则=某位短线作者的交易纪律主张(articles=多少篇文章出现, span=年份); era 非空表示与当时制度绑定、现在可能失效"}
+
+
 async def _tool_zsxq_search(keyword: str = "") -> dict:
     """在已选星球里全文搜(服务端 RAG 语义匹配, 会漏召也会误召, 只当线索)。"""
     from services import zsxq_client as z
@@ -3541,6 +3554,8 @@ _TOOLS = [
      "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
     {"name": "get_zsxq_digest", "description": "读用户已接入的知识星球最近 N 天主题(默认1天)。用于回答「情绪面/复盘博主怎么看今天的盘」「星球里在讲什么逻辑」这类**观点面**问题, 补指标看不到的文本面。返回字段 stance=opinion —— 是某个人的看法不是事实, 按 [星球观点] 标注并带作者与日期; 数字与结论仍以 [实测]/[联网] 为准。仅在用户问观点/社群/复盘看法时用。",
      "input_schema": {"type": "object", "properties": {"days": {"type": "integer", "description": "回看天数, 1-7, 默认 1"}, "all_authors": {"type": "boolean", "description": "默认取全部作者; 传 false 则只要星主及合伙人的帖"}}}},
+    {"name": "search_handbook", "description": "查本机交易纪律手册: 一位短线作者多年文章提炼出的规则(情境/做法/理由/边界/原文摘录)。用户问某种情境的纪律或打法(如 炸板怎么处理、止损怎么定、情绪高潮次日、踏空了怎么办、仓位怎么分)、或复盘某笔操作想对照成熟交易纪律时用。返回 stance=opinion, 按 [手册观点] 标注, 说明是作者的主张、出现过几篇; era 非空的规则注明是当年制度下的做法。只作纪律对照与复盘参考, 落到用户个股的具体操作由用户自己决定。",
+     "input_schema": {"type": "object", "properties": {"query": {"type": "string", "description": "情境或关键词, 如 炸板 卖出 / 止损 / 情绪高潮 / 空仓"}, "chapter": {"type": "string", "description": "可选, 限定章: 心法/选股/买点/卖点与止损风控/仓位与复盘方法/情绪周期/题材与板块/盘面观察"}}, "required": ["query"]}},
     {"name": "search_zsxq", "description": "在已接入的知识星球里全文搜关键词(个股名/题材/概念), 看社群里有没有人讲过它。服务端语义搜索, 会漏召也会误召, 只当线索; 返回 stance=opinion, 按 [星球观点] 标注, 不作为数字依据、不转成买卖建议。",
      "input_schema": {"type": "object", "properties": {"keyword": {"type": "string", "description": "搜索词, 如 股票名/题材词"}}, "required": ["keyword"]}},
     {"name": "read_zsxq_file", "description": "读知识星球某个附件的正文(券商研报/会议记录 docx·pdf)。get_zsxq_digest 返回的帖子里带 附件列表(file_id + 名称), 想看某份研报讲了什么就用它取正文。内容是第三方研报, 只按要点提炼转述(讲了什么/关键数字/结论), 不整篇复述; 扫描件取不到文字会如实说明。",
@@ -3659,6 +3674,7 @@ _EXECUTORS = {
     "get_today_pnl": lambda a: _tool_today_pnl(),
     "get_zsxq_digest": lambda a: _tool_zsxq_digest(a.get("days", 1), a.get("all_authors")),
     "search_zsxq": lambda a: _tool_zsxq_search(a.get("keyword", "")),
+    "search_handbook": lambda a: _tool_handbook_search(a.get("query", ""), a.get("chapter", "")),
     "read_zsxq_file": lambda a: _tool_zsxq_file(a.get("file_id", ""), a.get("name", "")),
     "get_thesis": lambda a: _tool_get_thesis(a.get("code", "")),
     "get_asset_allocation": lambda a: _tool_asset_allocation(),
@@ -3810,6 +3826,12 @@ async def _active_tools() -> list:
     except Exception:
         tools = [t for t in tools if t.get("name") not in _ZSXQ_TOOLS]
     try:
+        from services import trade_handbook
+        if not trade_handbook.available():
+            tools = [t for t in tools if t.get("name") != "search_handbook"]
+    except Exception:
+        tools = [t for t in tools if t.get("name") != "search_handbook"]
+    try:
         from services.providers import gateway
         caps = await gateway.capabilities()
     except Exception:
@@ -3868,7 +3890,7 @@ _TOOL_CN = {
     "get_news": "查新闻", "get_intraday": "查分时", "get_announcements": "查公告", "get_fund_flow": "查资金流", "get_lhb": "查龙虎榜", "get_seat_history": "查席位历史", "get_deep_lhb": "查深度龙虎榜",
     "get_company_profile": "查公司主营", "get_red_flags": "查红线风险", "screen_quality": "跑去劣筛选", "get_capital_allocation": "查资本配置", "get_stock_concepts": "查所属概念", "get_fundamentals": "查基本面", "get_commodity": "查商品价",
     "get_peers": "同行对比", "get_shareholders": "查股东解禁",
-    "get_holdings": "看持仓", "get_today_pnl": "看今日盈亏", "get_zsxq_digest": "读星球", "search_zsxq": "搜星球", "read_zsxq_file": "读星球附件", "get_thesis": "看买入逻辑", "get_asset_allocation": "看资产配置", "get_trades": "查成交记录", "get_market_sentiment": "看大盘情绪", "get_market_review": "复盘强势股", "get_inst_flow": "查机构动向", "get_earnings": "查业绩预告",
+    "get_holdings": "看持仓", "get_today_pnl": "看今日盈亏", "get_zsxq_digest": "读星球", "search_zsxq": "搜星球", "search_handbook": "查纪律手册", "read_zsxq_file": "读星球附件", "get_thesis": "看买入逻辑", "get_asset_allocation": "看资产配置", "get_trades": "查成交记录", "get_market_sentiment": "看大盘情绪", "get_market_review": "复盘强势股", "get_inst_flow": "查机构动向", "get_earnings": "查业绩预告",
     "get_sector_momentum": "看板块动量", "get_hot_rank": "看资金热度",
     "get_hot_concepts": "看热门概念", "get_board_stocks": "查板块龙头", "get_market_news": "看政策快讯", "web_search": "联网搜索",
     "get_chain_quote": "产业链量价", "read_url": "读网页全文", "get_global_indices": "看全球指数", "get_coiled_stocks": "扫横盘蓄势",

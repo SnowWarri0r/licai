@@ -135,6 +135,12 @@ export default function AITradeReview() {
                           {hit ? '契合' : '违背'}
                         </span>
                         <span className="text-text-bright">{b.principle}</span>
+                        {b.source && (
+                          <span className="text-[10px] text-text-muted shrink-0 ml-auto tabular-nums"
+                            title={`手册「${b.source.chapter}」章, ${b.source.articles} 篇文章反复出现`}>
+                            {b.source.articles} 篇 · {b.source.span}
+                          </span>
+                        )}
                       </div>
                       {b.detail && <div className="text-text-dim mt-0.5 pl-1">{b.detail}</div>}
                     </div>

@@ -358,14 +358,14 @@ A Q&A agent for questions about stocks and the market, money flows, industry cha
 | Your data | Holdings (same prices, values and P&L as the dashboard), trades, cost, realized P&L, days held, today's P&L, look-through exposure, watcher findings |
 | Industry chain | For a chain question, finds representative companies per segment online and builds a batch price-volume table |
 
-About 50 base tools; [Knowledge Planet](#knowledge-planet) adds 3 and an [extension data source](#extension-data-sources-provider) adds 4. HK and US stocks are recognized by `HK.` / `US.` prefixes or uppercase US tickers.
+About 50 base tools; [Knowledge Planet](#knowledge-planet) adds 3, the [trading handbook](#trading-handbook) adds 1, and an [extension data source](#extension-data-sources-provider) adds 4. HK and US stocks are recognized by `HK.` / `US.` prefixes or uppercase US tickers.
 
 ![Industry chain table](docs/screenshots/06-chain-quote.png)
 
 **Answer conventions** (built into the system prompt)
 
 - Price and volume are the primary evidence; money-flow data is supporting evidence, and divergence is stated explicitly.
-- Key numbers carry a source tier: `[实测]` local tools, `[联网]` web results with clickable source markers, `[待核实]` unverified; Knowledge Planet content is tagged `[星球观点]` and never used as numeric evidence.
+- Key numbers carry a source tier: `[实测]` local tools, `[联网]` web results with clickable source markers, `[待核实]` unverified; Knowledge Planet content is tagged `[星球观点]` and handbook rules `[手册观点]`; neither is used as numeric evidence.
 - Recent events are kept apart from background; on non-trading days data is anchored to the latest trading day.
 - US pre-market, after-hours and regular-session prices are reported separately.
 - Output is objective information only, with no buy, sell, position-size or price-target advice.
@@ -487,6 +487,15 @@ Setup: settings → "知识星球" → enter the official MCP endpoint URL → l
 The endpoint URL contains an API key, so it is stored only in the local database, displayed and logged in redacted form, and must be `https`.
 
 > Content rights and platform terms are between you and Knowledge Planet. Use your own account and follow each planet's rules.
+
+<h3 id="trading-handbook">Trading handbook</h3>
+
+Optionally reads a local Markdown handbook (default `~/data/handbook.md`, override with `LICAI_HANDBOOK`) organized as chapter / section / rule, each rule giving situation, action, reason, limits, strength, sources and verbatim excerpts; the format is documented in `services/trade_handbook.py`. The handbook is read locally and never shipped with the repository. When present:
+
+- **AI review**: rules that recur across many articles, are not tied to a past regulation and are not specific to one trading style form a checklist; the model picks the few relevant to the period, marks each as consistent or violated, and cites your real numbers. The UI shows how many articles and which years each rule comes from.
+- **Q&A agent**: adds `search_handbook`, which looks up rules by situation or keyword; results are tagged `[手册观点]`, and rules tied to a past regulation are labeled as such.
+
+Without the file both work as before, and the review uses its built-in principles.
 
 <h3 id="extension-data-sources-provider">Extension data sources (provider)</h3>
 
