@@ -242,7 +242,7 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
       crosshair: { mode: CrosshairMode.Normal,
         vertLine: { color: 'rgba(200,168,118,0.5)', width: 1, style: 2 },
         horzLine: { color: 'rgba(200,168,118,0.5)', width: 1, style: 2 } },
-      rightPriceScale: { borderColor: 'rgba(255,255,255,0.08)', scaleMargins: { top: 0.06, bottom: 0.28 } },
+      rightPriceScale: { borderColor: 'rgba(255,255,255,0.08)', scaleMargins: { top: 0.12, bottom: 0.28 }  /* 顶部留出图例那一行, 涨停封板的价格线不压字 */ },
       timeScale: { borderColor: 'rgba(255,255,255,0.08)', rightOffset: 2, minBarSpacing: 0.05, fixLeftEdge: true, fixRightEdge: true,
         // 序号 → 真实 HH:MM(查 rowsRef); 下标越界给空串
         tickMarkFormatter: (t) => { const r = rowsRef.current[t]; return r ? r.time.slice(0, 5) : '' } },

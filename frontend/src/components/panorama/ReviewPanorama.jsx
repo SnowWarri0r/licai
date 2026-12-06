@@ -3,6 +3,7 @@ import { fetchJSON } from '../../hooks/useApi'
 import PanoramaFunnel from './PanoramaFunnel'
 import LaneRules from './LaneRules'
 import ProKline from '../ProKline'
+import { MinuteChart } from '../kline/MinuteChart'
 
 // 复盘全景: 左侧八步清单(系统标签 → 你确认), 中间选股漏斗(范围 → 扫描 → 选择 → 计划),
 // 下方三条道与仓位上限。数据与口径见 services/review_panorama.py。
@@ -71,11 +72,31 @@ function StepDetail({ step, onSave }) {
   )
 }
 
-// 选中的票: 依据 + 放进三条道 + K 线(载入即打开复盘日当天的分时, 关掉浮层看日 K)
+// 复盘日当天的分时(1 分钟), 基准用后端还原的当日真实昨收
+function DayMinute({ code, day }) {
+  const [m, setM] = useState(null)
+  const [msg, setMsg] = useState('加载分时…')
+  useEffect(() => {
+    let alive = true
+    fetchJSON(`/api/market/tdx/minute/${encodeURIComponent(code)}?date=${day}`)
+      .then(r => {
+        if (!alive) return
+        if (!r?.enabled) setMsg('分时需启用 TDX 数据源(设置→TDX)')
+        else if (!r?.data?.points?.length) setMsg('这一天的分时取不到')
+        else setM(r.data)
+      })
+      .catch(e => alive && setMsg(String(e.message || e)))
+    return () => { alive = false }
+  }, [code, day])
+  if (!m) return <div className="h-[260px] flex items-center justify-center text-[12px] text-text-muted">{msg}</div>
+  return <MinuteChart points={m.points} prevClose={m.prev_close_raw} day={m.date || day} height={260} />
+}
+
+// 选中的票: 依据 + 放进三条道 + 复盘日分时 + 日 K, 上下分开各自完整显示
 function StockPanel({ stock, lanes, onPick, day, onStep }) {
   if (!stock) return null
   return (
-    <div className="rounded-lg border border-border bg-surface-2/60 px-3 py-2 space-y-1.5">
+    <div className="min-w-0 rounded-lg border border-border bg-surface-2/60 px-3 py-2 space-y-1.5">
       <div className="flex items-baseline gap-2 flex-wrap">
         {onStep && (
           <span className="flex gap-1 shrink-0">
@@ -106,8 +127,15 @@ function StockPanel({ stock, lanes, onPick, day, onStep }) {
         {stock.planned && <span className="text-[11px] text-bull-bright ml-1">已建计划</span>}
       </div>
       {/^\d{6}$/.test(stock.code) && (
-        <div className="pt-1">
-          <ProKline key={`${stock.code}|${day}`} code={stock.code} openDay={day} height={400} />
+        <div className="pt-1 space-y-2">
+          <div>
+            <div className="text-[11px] text-text-muted mb-0.5">{day} 分时</div>
+            <DayMinute key={`${stock.code}|${day}`} code={stock.code} day={day} />
+          </div>
+          <div>
+            <div className="text-[11px] text-text-muted mb-0.5">日 K（点蜡烛看其他日子的分时）</div>
+            <ProKline key={stock.code} code={stock.code} height={440} />
+          </div>
         </div>
       )}
     </div>
@@ -219,7 +247,7 @@ export default function ReviewPanorama() {
       {/* 选中节点: 左边票列表, 右边这只票的依据与 K 线/分时, 占满整行宽度 */}
       {node ? (
         <div className="grid grid-cols-1 md:grid-cols-[250px_1fr] gap-2 items-start">
-          <div className="rounded-lg border border-border bg-surface-2/40">
+          <div className="rounded-lg border border-border bg-surface-2/40 md:sticky md:top-2">
             <div className="px-3 py-1.5 border-b border-border text-[12px] text-text-bright">
               {node.col} · {node.name} <span className="text-text-muted">{node.count} 只</span>
             </div>

@@ -197,8 +197,7 @@ class TradePrimitive {
 // cost / actions: 持有该票时画成本线与买卖点(榜单里的票没持仓就都为空, 什么也不画)。
 // ⚠️ 两者走 ref + 独立 effect 重画, **不进主 effect 依赖** —— 否则改一下成本/流水
 // 就把整张 K 线重新拉一次网络(与下面 volMode 同一个坑)。
-// openDay: 载入后直接打开这一天的分时浮层(复盘全景: 看复盘日当天怎么走的)
-export default function ProKline({ code, days = 250, height = 460, fill = false, lhbDate = '', openDay = '', cost = null, actions = null, period = 'day' }) {
+export default function ProKline({ code, days = 250, height = 460, fill = false, lhbDate = '', cost = null, actions = null, period = 'day' }) {
   const isDay = period === 'day'   // 周/月: 走 TDX kline, 关掉"点蜡烛看分时"和续史加载(那是日K概念)
   const mkt = /^HK\./i.test(String(code || '')) ? 'HK' : /^US\./i.test(String(code || '')) ? 'US' : 'A'
   const volUnit = mkt === 'A' ? '手' : '股'
@@ -651,9 +650,6 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
         if (isDay && lhbDate) {
           const i = b.findIndex(x => x.time === lhbDate)
           if (i >= 0) setIntraday({ date: lhbDate, prevClose: b[i - 1]?.close ?? b[i].open, prevIsOpen: !b[i - 1], tab: '龙虎榜' })
-        } else if (isDay && openDay) {
-          const i = b.findIndex(x => x.time === openDay)
-          if (i >= 0) setIntraday({ date: openDay, prevClose: b[i - 1]?.close ?? b[i].open, prevIsOpen: !b[i - 1] })
         }
         // 续史预热(仅日K)
         if (isDay && b.length >= days && days * 3 <= 2400) {
@@ -663,7 +659,7 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
       .catch(e => alive && setErr(e?.message || '加载失败'))
       .finally(() => alive && setLoading(false))
     return () => { alive = false; loadMoreRef.current = null; if (warmTimer) clearTimeout(warmTimer) }
-  }, [code, days, lhbDate, openDay, drawOverlay, isDay, period, paintSub])
+  }, [code, days, lhbDate, drawOverlay, isDay, period, paintSub])
 
   return (
     <div className={fill ? 'relative flex flex-col h-full' : 'relative'}>
