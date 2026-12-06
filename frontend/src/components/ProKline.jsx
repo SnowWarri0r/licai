@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createChart, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle, createSeriesMarkers } from 'lightweight-charts'
+import { createChart, customSeriesDefaultOptions, HistogramSeries, LineSeries, CrosshairMode, LineStyle, createSeriesMarkers } from 'lightweight-charts'
 import { fetchJSON, prefetchJSON } from '../hooks/useApi'
 import { DayOverlay } from './kline/DayOverlay'
 import { fmt, ACQUIRE, BUY_COLOR, SELL_COLOR } from './kline/shared'
@@ -194,11 +194,48 @@ class TradePrimitive {
 }
 
 // 两图共用的时间轴参数(双向同步, 必须一致)。fixLeftEdge: 最早一根钉在左沿, 拖不出左侧空白
-// (续加载更早历史靠可见范围贴近左沿触发, 不受影响)。maxBarSpacing: 放大上限 —— 蜡烛实体
-// 宽 ≈ 间距的 80%, 间距放到几十像素时相邻实体之间会露出很宽的空隙, 而量柱几乎贴着画, 上下观感
-// 不一致; 20px 时实体 16px、空隙 4px, 与券商软件放到最大时的密度相当。
-const TIME_SCALE = { borderColor: 'rgba(255,255,255,0.08)', rightOffset: 4, minBarSpacing: 1.5,
-                     maxBarSpacing: 20, fixLeftEdge: true }
+// (续加载更早历史靠可见范围贴近左沿触发, 不受影响)。
+const TIME_SCALE = { borderColor: 'rgba(255,255,255,0.08)', rightOffset: 4, minBarSpacing: 1.5, fixLeftEdge: true }
+
+// 自绘蜡烛(自定义系列): 内置蜡烛的实体宽固定为间距的约 80%, 放大后相邻实体间露出十几像素
+// 的空隙, 而下方量柱只隔 1px, 上下对不上。这里实体宽 = 间距 − 1~3px, 与量柱同样紧凑。
+// 数据形状与内置蜡烛相同(open/high/low/close + 逐根 color), 所以买卖点 marker、价格线、
+// 图元、自动量程照常工作。
+class KCandleRenderer {
+  constructor() { this._data = null }
+  draw(target, priceToCoordinate) {
+    const d = this._data
+    if (!d || !d.visibleRange) return
+    target.useBitmapCoordinateSpace(scope => {
+      const ctx = scope.context, hr = scope.horizontalPixelRatio, vr = scope.verticalPixelRatio
+      const sp = d.barSpacing
+      const gap = sp <= 4 ? 0 : Math.max(1, Math.min(3, Math.round(sp * 0.06)))
+      const bodyW = Math.max(1, Math.round((sp - gap) * hr))
+      const wickW = Math.max(1, Math.floor(hr))
+      for (let i = d.visibleRange.from; i < d.visibleRange.to; i++) {
+        const b = d.bars[i], o = b.originalData
+        if (o?.close == null) continue
+        const yo = priceToCoordinate(o.open), yc = priceToCoordinate(o.close)
+        const yh = priceToCoordinate(o.high), yl = priceToCoordinate(o.low)
+        if (yo == null || yc == null || yh == null || yl == null) continue
+        const x = Math.round(b.x * hr)
+        ctx.fillStyle = o.color || UP
+        const top = Math.round(yh * vr), bot = Math.round(yl * vr)
+        ctx.fillRect(x - Math.floor(wickW / 2), top, wickW, Math.max(1, bot - top))
+        const bt = Math.round(Math.min(yo, yc) * vr), bb = Math.round(Math.max(yo, yc) * vr)
+        ctx.fillRect(x - Math.floor(bodyW / 2), bt, bodyW, Math.max(Math.floor(vr), bb - bt))
+      }
+    })
+  }
+}
+class KCandleSeries {
+  constructor() { this._r = new KCandleRenderer() }
+  priceValueBuilder(d) { return [d.low, d.high, d.close] }
+  isWhitespace(d) { return d.close === undefined }
+  renderer() { return this._r }
+  update(data) { this._r._data = data }
+  defaultOptions() { return { ...customSeriesDefaultOptions, color: UP } }
+}
 
 // 券商式可拖动/缩放 K线(TradingView lightweight-charts): 蜡烛 + 量能 + MA5/10/20, 滚轮缩放/拖动平移/十字光标。
 // cost / actions: 持有该票时画成本线与买卖点(榜单里的票没持仓就都为空, 什么也不画)。
@@ -398,9 +435,7 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
       timeScale: { ...TIME_SCALE, visible: false },
     })
     chartRef.current = chart
-    const candle = chart.addSeries(CandlestickSeries, {
-      upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN,
-    })
+    const candle = chart.addCustomSeries(new KCandleSeries())
     const mas = MA_DEFS.map(m => chart.addSeries(LineSeries, { color: m.c, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }))
     const gapPrim = new GapPrimitive()
     candle.attachPrimitive(gapPrim)
