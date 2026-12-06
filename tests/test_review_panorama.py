@@ -48,7 +48,7 @@ def test_assemble_paths_and_user_overrides():
     d = rp.assemble("2001-01-02", _auto(), saved, rules, plans, [])
     s = d["stocks"]
     assert s["100001"]["path"] == ["连板", "主线内", "激进", "未建计划"]
-    assert s["100002"]["path"] == ["首板", "雷区标记", "未选"]
+    assert s["100002"]["path"] == ["首板", "雷区标记"]
     assert s["100003"]["path"] == ["成交额前100", "非主线", "波段", "已建计划"]
     # 用户改写的情绪参与查表
     assert d["mood"] == "退潮/亏钱效应" and d["caps"]["rule"] == 1 and d["caps"]["swing"] == 30
@@ -57,3 +57,11 @@ def test_assemble_paths_and_user_overrides():
     # 每条流向的只数与节点一致
     links = {(l["from"], l["to"]): l["count"] for l in d["links"]}
     assert links[("范围:连板", "扫描:主线内")] == 1 and links[("选择:波段", "计划:已建计划")] == 1
+
+
+def test_only_mainline_reaches_selection():
+    d = rp.assemble("2001-01-02", _auto(), {}, [], [], [])
+    s = d["stocks"]
+    assert s["100001"]["path"] == ["连板", "主线内", "待选"]
+    assert s["100003"]["path"] == ["成交额前100", "非主线"]
+    assert {n["name"] for n in d["nodes"] if n["col"] == "选择"} == {"待选"}

@@ -6,7 +6,7 @@ const COLS = ['范围', '扫描', '选择', '计划']
 const COLOR = {
   雷区标记: 'var(--color-bear)', 主线内: 'var(--color-bull)', 非主线: 'var(--color-text-muted)',
   激进: 'var(--color-bear)', 低吸: 'var(--color-bull)', 波段: 'var(--color-info)',
-  未选: 'var(--color-text-muted)', 已建计划: 'var(--color-bull)', 未建计划: 'var(--color-warn)',
+  待选: 'var(--color-accent)', 已建计划: 'var(--color-bull)', 未建计划: 'var(--color-warn)',
 }
 const W = 760, H = 300, NODE_W = 12, GAP = 8, TOP = 22
 

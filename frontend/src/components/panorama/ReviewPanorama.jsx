@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { fetchJSON } from '../../hooks/useApi'
 import PanoramaFunnel from './PanoramaFunnel'
 import LaneRules from './LaneRules'
+import ProKline from '../ProKline'
 
 // 复盘全景: 左侧八步清单(系统标签 → 你确认), 中间选股漏斗(范围 → 扫描 → 选择 → 计划),
 // 下方三条道与仓位上限。数据与口径见 services/review_panorama.py。
@@ -70,11 +71,18 @@ function StepDetail({ step, onSave }) {
   )
 }
 
-function StockPanel({ stock, lanes, onPick }) {
+// 选中的票: 依据 + 放进三条道 + K 线(载入即打开复盘日当天的分时, 关掉浮层看日 K)
+function StockPanel({ stock, lanes, onPick, day, onStep }) {
   if (!stock) return null
   return (
     <div className="rounded-lg border border-border bg-surface-2/60 px-3 py-2 space-y-1.5">
       <div className="flex items-baseline gap-2 flex-wrap">
+        {onStep && (
+          <span className="flex gap-1 shrink-0">
+            <button onClick={() => onStep(-1)} title="上一只(↑)" className="text-[11px] px-1.5 rounded border border-border text-text-dim hover:text-text">↑</button>
+            <button onClick={() => onStep(1)} title="下一只(↓)" className="text-[11px] px-1.5 rounded border border-border text-text-dim hover:text-text">↓</button>
+          </span>
+        )}
         <span className="text-[13px] text-text-bright font-medium">{stock.name}</span>
         <span className="text-[11px] text-text-muted tabular-nums">{stock.code}</span>
         {stock.jj && <span className="text-[11px] text-text-dim">{stock.jj}</span>}
@@ -97,6 +105,11 @@ function StockPanel({ stock, lanes, onPick }) {
         ))}
         {stock.planned && <span className="text-[11px] text-bull-bright ml-1">已建计划</span>}
       </div>
+      {/^\d{6}$/.test(stock.code) && (
+        <div className="pt-1">
+          <ProKline key={`${stock.code}|${day}`} code={stock.code} openDay={day} height={400} />
+        </div>
+      )}
     </div>
   )
 }
@@ -135,6 +148,24 @@ export default function ReviewPanorama() {
   const node = d?.nodes.find(n => n.id === nodeId)
   const stock = code ? d?.stocks[code] : null
   const nodeStocks = useMemo(() => (node ? node.codes.map(c => d.stocks[c]).filter(Boolean) : []), [node, d])
+
+  // 在节点列表里逐只翻看: 按钮与 ↑ ↓ 键共用
+  const step1 = useCallback((dir) => {
+    if (!nodeStocks.length) return
+    const i = nodeStocks.findIndex(s => s.code === code)
+    const j = Math.min(nodeStocks.length - 1, Math.max(0, (i < 0 ? -1 : i) + dir))
+    setCode(nodeStocks[j].code)
+  }, [nodeStocks, code])
+  useEffect(() => {
+    if (!node) return
+    const onKey = (e) => {
+      const t = e.target?.tagName
+      if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step1(e.key === 'ArrowDown' ? 1 : -1) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [node, step1])
 
   if (err && !d) return <div className="text-[12px] text-bear-bright">{err}</div>
   if (!d) return <div className="text-[12px] text-text-muted">{loading ? '正在生成复盘全景…' : ''}</div>
@@ -182,28 +213,32 @@ export default function ReviewPanorama() {
           <PanoramaFunnel nodes={d.nodes} links={d.links} stocks={d.stocks}
             selectedNode={nodeId} selectedCode={code}
             onNode={id => { setNodeId(id === nodeId ? null : id); setCode(null) }} />
-          {node && (
-            <div className="rounded-lg border border-border bg-surface-2/40">
-              <div className="px-3 py-1.5 border-b border-border text-[12px] text-text-bright">
-                {node.col} · {node.name} <span className="text-text-muted">{node.count} 只</span>
-              </div>
-              <div className="max-h-56 overflow-y-auto divide-y divide-border-subtle">
-                {nodeStocks.map(s => (
-                  <button key={s.code} onClick={() => setCode(s.code === code ? null : s.code)}
-                    className={`w-full text-left px-3 py-1 flex items-center gap-2 text-[12px] ${code === s.code ? 'bg-accent/10' : 'hover:bg-surface-2'}`}>
-                    <span className="text-text w-20 truncate">{s.name}</span>
-                    <span className="text-text-muted tabular-nums w-14">{s.code}</span>
-                    <span className="text-text-dim truncate flex-1 min-w-0">{s.jj || ''} {s.theme || s.industry}</span>
-                    <span className="text-text-muted shrink-0">{s.scan}</span>
-                    {s.lane && <span className={`text-[10px] px-1 rounded border shrink-0 ${LANE_TONE[s.lane]}`}>{d.lanes.find(l => l.key === s.lane)?.title}</span>}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          <StockPanel stock={stock} lanes={d.lanes} onPick={pick} />
         </div>
       </div>
+
+      {/* 选中节点: 左边票列表, 右边这只票的依据与 K 线/分时, 占满整行宽度 */}
+      {node ? (
+        <div className="grid grid-cols-1 md:grid-cols-[250px_1fr] gap-2 items-start">
+          <div className="rounded-lg border border-border bg-surface-2/40">
+            <div className="px-3 py-1.5 border-b border-border text-[12px] text-text-bright">
+              {node.col} · {node.name} <span className="text-text-muted">{node.count} 只</span>
+            </div>
+            <div className="max-h-[560px] overflow-y-auto divide-y divide-border-subtle">
+              {nodeStocks.map(s => (
+                <button key={s.code} onClick={() => setCode(s.code)}
+                  className={`w-full text-left px-3 py-1 flex items-center gap-2 text-[12px] ${code === s.code ? 'bg-accent/10' : 'hover:bg-surface-2'}`}>
+                  <span className="text-text w-[4.5rem] truncate">{s.name}</span>
+                  <span className="text-text-dim truncate flex-1 min-w-0">{s.jj || (s.lb ? `${s.lb}板` : '')} {s.theme || s.industry}</span>
+                  {s.lane && <span className={`text-[10px] px-1 rounded border shrink-0 ${LANE_TONE[s.lane]}`}>{d.lanes.find(l => l.key === s.lane)?.title}</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+          {stock
+            ? <StockPanel stock={stock} lanes={d.lanes} onPick={pick} day={d.date} onStep={step1} />
+            : <div className="text-[12px] text-text-muted px-2 py-6">点左边的票，看它的依据、日 K 和 {d.date.slice(5)} 当天分时；↑ ↓ 键逐只翻看。</div>}
+        </div>
+      ) : <StockPanel stock={stock} lanes={d.lanes} onPick={pick} day={d.date} />}
 
       {/* 三条道 + 仓位上限 */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-2">

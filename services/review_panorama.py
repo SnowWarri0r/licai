@@ -314,7 +314,8 @@ def assemble(day: str, auto: dict, saved: dict, rules: list[dict], plans: list[d
     cols = [
         ("范围", lambda s: s["source"]),
         ("扫描", lambda s: s["scan"]),
-        ("选择", lambda s: lane_title.get(s["lane"], "未选")),
+        # 只有主线内的票进「选择」列(待选); 非主线、雷区标记停在扫描列。已放进三条道的不论出处都进。
+        ("选择", lambda s: lane_title.get(s["lane"]) or ("待选" if s["scan"] == "主线内" else None)),
         ("计划", lambda s: ("已建计划" if s["planned"] else "未建计划") if s["lane"] else None),
     ]
     nodes, links = {}, Counter()
@@ -349,7 +350,8 @@ def assemble(day: str, auto: dict, saved: dict, rules: list[dict], plans: list[d
             row.update(status="已生成", facts=[f"{n} {v} 只" for n, v in c.most_common()])
         elif k == "scan":
             c = Counter(s["scan"] for s in stocks)
-            row.update(status="已生成", facts=[f"{n} {v} 只" for n, v in c.most_common()])
+            row.update(status="已生成", facts=[f"{n} {v} 只" for n, v in c.most_common()]
+                       + ["主线内的票进入「选择」列待选; 非主线与雷区标记停在这一列, 点节点仍可查看与手动放进三条道"])
         elif k == "pick":
             c = Counter(lane_title[s["lane"]] for s in stocks if s["lane"])
             row.update(status=f"已选 {n_pick}" if n_pick else "未选",
