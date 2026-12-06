@@ -46,6 +46,8 @@ import AITradeReview from './components/AITradeReview'
 import EntryReview from './components/EntryReview'
 import PeriodReview from './components/PeriodReview'
 import ReviewPanorama from './components/panorama/ReviewPanorama'
+import ReviewPage from './components/ReviewPage'
+import { HolidayContext, MarketPanorama } from './components/DailyReview'
 
 // 合法 view key。setView 与 hash 初始化共用 —— 只在初始化校验的话,
 // 运行时传入非法 key(历史上有已删视图的残留调用)会让内容区渲染成空白。
@@ -68,6 +70,11 @@ function resolveHash() {
     // 走 normalizeView 而不是直接 return: 万一哪天 'pools' 从 NAV 里下掉,
     // 这里跟着回落持仓页, 而不是把一个不存在的 key 塞进 state 渲染成空白。
     return normalizeView('pools')
+  }
+  // 退役 #panorama: 复盘全景并进了复盘页的「盘面 → 明日」标签
+  if (h === 'panorama') {
+    try { window.location.hash = 'review?t=market' } catch { /* 忽略 */ }
+    return normalizeView('review')
   }
   return normalizeView(h)
 }
@@ -233,18 +240,26 @@ export default function App() {
 
     review: () => (
       <div className={`${PAD} space-y-3 md:space-y-4`}>
-        <TradePlans />
-        <AITradeReview />
-        <PeriodReview />
-        <EntryReview />
-      </div>
-    ),
-
-    panorama: () => (
-      <div className={`${PAD} space-y-3 md:space-y-4`}>
-        <CardShell title="复盘全景" sub="环境 → 情绪 → 主线 → 范围 → 扫描 → 消息 → 选择 → 计划 · 系统标签由你确认">
-          <ReviewPanorama />
-        </CardShell>
+        <ReviewPage
+          market={() => (
+            <>
+              <CardShell title="今日盘面" sub="全市场客观定格 · 情绪广度、主线、机构龙虎榜">
+                <div className="space-y-2"><HolidayContext /><MarketPanorama /></div>
+              </CardShell>
+              <CardShell title="复盘全景" sub="环境 → 情绪 → 主线 → 范围 → 扫描 → 消息 → 选择 → 计划 · 系统标签由你确认">
+                <ReviewPanorama />
+              </CardShell>
+              <TradePlans />
+            </>
+          )}
+          trades={() => (
+            <>
+              <AITradeReview />
+              <PeriodReview />
+              <EntryReview />
+            </>
+          )}
+        />
       </div>
     ),
 

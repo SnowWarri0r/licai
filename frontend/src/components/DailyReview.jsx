@@ -14,7 +14,7 @@ const hpct = (v) => v == null ? '--' : `${v > 0 ? '+' : ''}${v.toFixed(2)}%`
 const hcls = (v) => v == null ? 'text-text-muted' : v > 0 ? 'text-bear' : v < 0 ? 'text-bull' : 'text-text-dim'
 
 // 长假前后: 同一假期历年的指数表现(只在节前 7 / 节后 5 个交易日内出现)
-function HolidayContext() {
+export function HolidayContext() {
   const [h, setH] = useState(null)
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -61,7 +61,7 @@ function HolidayContext() {
   )
 }
 
-function MarketPanorama() {
+export function MarketPanorama() {
   const [m, setM] = useState(null)
   const [loading, setLoading] = useState(true)
   useEffect(() => {
@@ -129,7 +129,8 @@ function MarketPanorama() {
   )
 }
 
-export default function DailyReview({ bare = false }) {
+// showMarket=false: 大盘全景已在复盘页「盘面 → 明日」标签单独展示, 这里只留组合部分
+export default function DailyReview({ bare = false, showMarket = true }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
@@ -164,7 +165,7 @@ export default function DailyReview({ bare = false }) {
       </div>
 
       {/* 大盘全景: 今天全市场发生了什么(独立取数, 不随 AI 复盘的成败) */}
-      <div className="mb-3.5"><HolidayContext /><MarketPanorama /></div>
+      {showMarket && <div className="mb-3.5"><HolidayContext /><MarketPanorama /></div>}
 
       {loading && !data && <SkeletonCard bare rows={5} label="AI 复盘生成中" />}
       {err && <div className="text-center py-4 text-bear text-[12px]">{err}</div>}

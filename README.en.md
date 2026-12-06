@@ -86,8 +86,7 @@ The sidebar is split by one question: does it concern my own money or not. The Q
 | | Cash flow | Monthly income, spending, net savings and disposable budget |
 | | Performance | Benchmark comparison, [sector radar](#sectors-and-sentiment), [equity curve](#review), holding correlation |
 | | Allocation | [Template allocation gaps](#allocation), A-share sector gaps, ETF exposure |
-| | Review | [Daily / weekly / monthly / overall review](#review), close summary, market overview at close, [entry review](#entry-review) |
-| | Review panorama | [Eight-step review flow, stock funnel, three lanes and position rules](#review-panorama) |
+| | Review | "Market → tomorrow" tab: market overview at close, [review panorama](#review-panorama), trade plans; "My trades" tab: [daily / weekly / monthly / overall review](#review), close summary, [entry review](#entry-review) |
 | Market | Open & sentiment | [Morning briefing](#morning-briefing-and-close-summary), sentiment gauge and sentiment cycle |
 | | Sectors | Sector turnover share, trend matrix, sector momentum, [ETF theme X-ray](#etf-theme-x-ray) |
 | | Rankings | [Nine-tab market rankings](#market-rankings), concept rotation board, K-line overlay |
@@ -425,7 +424,7 @@ Everything below is optional. Without it, the related UI hides itself or explain
 
 <h3 id="review-panorama">Review panorama</h3>
 
-Turns the after-close review into eight fixed steps: environment → sentiment → main themes → scope → scan → news → selection → plan. Each step's verdict is saved per review day and can be revisited.
+On the Review page's "Market → tomorrow" tab, the after-close review runs as eight fixed steps: environment → sentiment → main themes → scope → scan → news → selection → plan. Each step's verdict is saved per review day and can be revisited.
 
 - **System labels, you confirm**:
   - Environment comes from the Shanghai Composite's position against its 20- and 60-day averages and the 20-day slope: strong, range-bound or weak.

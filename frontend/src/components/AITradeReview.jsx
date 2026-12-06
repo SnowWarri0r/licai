@@ -55,7 +55,7 @@ export default function AITradeReview() {
       {period === 'day' && (
         <div className="mb-4 pb-3 border-b border-border-subtle">
           <EodSummaryCard />
-          <DailyReview bare />
+          <DailyReview bare showMarket={false} />
         </div>
       )}
 
