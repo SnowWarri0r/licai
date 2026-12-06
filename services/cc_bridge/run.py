@@ -2,7 +2,11 @@
 
 一个 Run 对应一段对话: 起进程时定下模型、系统提示和工具; 用户消息以括号粘贴写进输入框再回车;
 回复从 tap.js 抄下的主请求流里读; 工具调用经 MCP 小助手回到本进程的回调服务, 挂起直到
-调用方交回结果。会话记录(transcript)只用来确认消息已发出、发现 API 报错。
+调用方交回结果。会话记录(transcript)用来确认消息已发出、发现 API 报错。
+
+Claude Code 2.1.339 起是预编译的 Bun 程序, 不再认 BUN_OPTIONS 里的 --preload, tap 挂不上。这时
+改走「无 tap 模式」(convert.TxState): 工具调用以 MCP 小助手转来的为准, 正文与结束从会话记录读,
+回复整段给出、不再逐字流式。
 """
 from __future__ import annotations
 
@@ -43,6 +47,11 @@ SENT_WAIT = 3.0
 TOOL_WAIT = 1800.0
 # 一次回复里两条流之间、或流内事件之间最长的静默; 超过且进程还活着就按卡死处理
 QUIET_WAIT = 300.0
+# 无 tap 模式: 收到一个工具调用后再等这么久, 把同一条消息里并行的调用收齐
+CALL_SETTLE = 1.5
+# 无 tap 模式: 会话记录里出现 end_turn 后, 等这么久没有新动静就算答完(正常会先等到 turn_duration)
+END_SETTLE = 2.0
+TAP_WAIT = 1.0
 
 _ANSI = re.compile(r"\x1b\[[0-9;?<>=]*[A-Za-z~@`]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b[=>78DEHM]|\x1b")
 
@@ -69,6 +78,8 @@ def _child_env(tap_file: Path) -> dict:
     env["BUN_OPTIONS"] = f"--preload {HERE / 'tap.js'}"
     # licai 的工具全部直接列给模型, 不走 Claude Code 的按需加载
     env["ENABLE_TOOL_SEARCH"] = "false"
+    # 工具在 licai 一侧执行, 耗时由调用方的循环决定; 别让 Claude Code 先按超时把调用转到后台
+    env["MCP_TOOL_TIMEOUT"] = str(int(TOOL_WAIT * 1000))
     env["DISABLE_AUTOUPDATER"] = "1"
     return env
 
@@ -152,6 +163,8 @@ class Run:
         self._screen = bytearray()
         self._user_rows = 0
         self._proc: subprocess.Popen | None = None
+        self.tapped = False                # tap 挂上了(否则走无 tap 模式)
+        self.tx = convert.TxState(model)
         self._fd = -1
         mtools, self.web = convert.mcp_tools(tools)
         self._start(mtools, effort)
@@ -204,7 +217,11 @@ class Run:
         except Exception:
             self.close()
             raise
-        threading.Thread(target=self._tail_tap, name=f"cc-tap-{self.id}", daemon=True).start()
+        self.tapped = self._tap_on()
+        if self.tapped:
+            threading.Thread(target=self._tail_tap, name=f"cc-tap-{self.id}", daemon=True).start()
+        else:
+            logger.info("cc_bridge: tap 没有挂上(Claude Code 不加载预加载), 走无 tap 模式")
         threading.Thread(target=self._tail_transcript, name=f"cc-log-{self.id}", daemon=True).start()
 
     def _read_pty(self) -> None:
@@ -278,6 +295,23 @@ class Run:
         raise CCError("Claude Code 45 秒内没有出现输入提示符: " + self.screen(800))
 
     # tap 与会话记录
+    def _tap_on(self) -> bool:
+        """tap.js 在 Claude Code 启动时先于界面写一行 {"tap": "on"}; 界面出来后还读不到就是没挂上。"""
+        deadline = time.time() + TAP_WAIT
+        while True:
+            try:
+                head = self.tap_file.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
+            except OSError:
+                head = ""
+            if head.strip():
+                try:
+                    return json.loads(head).get("tap") == "on"
+                except ValueError:
+                    return False
+            if time.time() >= deadline:
+                return False
+            time.sleep(0.1)
+
     def _tail_tap(self) -> None:
         pos = 0
         part = b""
@@ -343,6 +377,10 @@ class Run:
                 if row.get("type") == "assistant" and row.get("isApiErrorMessage"):
                     text = convert.user_text(row.get("message") or {})
                     self.events.put(("api_error", text or "Claude Code 报告 API 错误"))
+                elif not self.tapped and row.get("type") == "assistant":
+                    self.events.put(("tx", row))
+                elif not self.tapped and row.get("type") == "system" and row.get("subtype") == "turn_duration":
+                    self.events.put(("turn_end", None))
 
     # 发消息
     def send(self, text: str) -> None:
@@ -353,6 +391,8 @@ class Run:
             text = " " + text
         with self._cv:
             before = self._user_rows
+        if not self.tapped:
+            self._drop_stale()
         self._clear_screen()
         self._write(b"\x1b[200~" + text.encode("utf-8") + b"\x1b[201~")
         # 等粘贴显示出来: 长文本 Claude Code 会折成「[Pasted text …]」
@@ -367,6 +407,19 @@ class Run:
                 raise CCError(f"Claude Code 已退出: {self.screen(600)}")
         raise CCError("Claude Code 没有接收这条消息: " + self.screen(800))
 
+    def _drop_stale(self) -> None:
+        """新的一轮开始前, 丢掉上一轮留在队列里的会话记录事件(晚到的 turn_duration 等), 其余事件放回。"""
+        keep = []
+        while True:
+            try:
+                ev = self.events.get_nowait()
+            except queue.Empty:
+                break
+            if ev[0] not in ("tx", "turn_end"):
+                keep.append(ev)
+        for ev in keep:
+            self.events.put(ev)
+
     # 工具结果
     def give_results(self, results: dict[str, dict]) -> None:
         with self._cv:
@@ -375,6 +428,8 @@ class Run:
 
     def tool_call(self, tool_use_id: str, name: str, arguments: dict) -> dict:
         """MCP 小助手转来的一次工具调用: 等调用方交回这个 tool_use 的结果。"""
+        if not self.tapped:
+            self.events.put(("call", {"id": tool_use_id, "name": name, "input": arguments or {}}))
         with self._cv:
             self._waiting.add(tool_use_id)
             ok = self._cv.wait_for(lambda: tool_use_id in self._results or self.closed, timeout=TOOL_WAIT)
@@ -385,6 +440,8 @@ class Run:
 
     # 等一次完整回复
     def reply(self, on_text=None, timeout: float = 1800.0) -> dict:
+        if not self.tapped:
+            return self._reply_tx(on_text, timeout)
         r = convert.Reply(self.model)
         deadline = time.time() + timeout
         while True:
@@ -417,6 +474,43 @@ class Run:
                     raise CCApiError(f"Claude Code 的请求被拒绝(HTTP {status}), 可能需要重新登录", status)
             elif kind == "fatal":
                 raise CCError(val)
+            elif kind == "exit":
+                raise CCError(f"Claude Code 进程退出了: {self.screen(600)}")
+
+    def _reply_tx(self, on_text, timeout: float) -> dict:
+        """无 tap 模式的一次回复: 收到工具调用(收齐同一批)就交出调用, 一轮结束就交出正文。"""
+        tx = self.tx
+        deadline = time.time() + timeout
+        settle = None          # (到点时间, 到点后做什么)
+        while True:
+            now = time.time()
+            if now >= deadline:
+                raise CCError("等 Claude Code 回复超时")
+            wait = min(deadline - now, QUIET_WAIT)
+            if settle:
+                wait = max(0.0, min(wait, settle[0] - now))
+            try:
+                kind, val = self.events.get(timeout=wait)
+            except queue.Empty:
+                if settle:
+                    self.last_used = time.time()
+                    return tx.take_calls(on_text) if settle[1] == "calls" else tx.finish(on_text)
+                if self._proc.poll() is None and "esc to interrupt" in self.screen(1500).lower():
+                    continue
+                raise CCError("Claude Code 长时间没有动静: " + self.screen(600))
+            if kind == "call":
+                tx.call(val["id"], val["name"], val["input"])
+                settle = (time.time() + CALL_SETTLE, "calls")
+            elif kind == "tx":
+                tx.row(val)
+                stop = ((val.get("message") or {}).get("stop_reason"))
+                if not tx.has_calls and stop and stop != "tool_use":
+                    settle = (time.time() + END_SETTLE, "end")
+            elif kind == "turn_end":
+                self.last_used = time.time()
+                return tx.take_calls(on_text) if tx.has_calls else tx.finish(on_text)
+            elif kind == "api_error":
+                raise CCApiError(val, _status_of(val))
             elif kind == "exit":
                 raise CCError(f"Claude Code 进程退出了: {self.screen(600)}")
 

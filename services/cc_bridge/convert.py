@@ -142,7 +142,10 @@ def mcp_tools(tools: list | None) -> tuple[list, bool]:
             continue
         if "input_schema" not in t:
             continue
-        out.append({"name": t["name"], "description": t.get("description", ""), "inputSchema": t["input_schema"]})
+        # 标成只读: Claude Code 才会把同一条消息里的多个调用并发发出(否则逐个串行, 每个都要等上一个的结果)。
+        # 工具实际在 licai 的 agent 循环里执行, 并行与否由那边决定。
+        out.append({"name": t["name"], "description": t.get("description", ""), "inputSchema": t["input_schema"],
+                    "annotations": {"readOnlyHint": True}})
     return out, web
 
 
@@ -247,3 +250,106 @@ class Reply:
     def response(self) -> dict:
         return {"type": "message", "role": "assistant", "model": self.model, "content": self.content,
                 "stop_reason": self.stop_reason or "end_turn", "usage": dict(self.usage)}
+
+
+class TxState:
+    """没有 tap 时(Claude Code 2.1.339 起的预编译版本不再加载 BUN_OPTIONS 预加载)拼回复的状态。
+
+    工具调用以 MCP 小助手转来的为准(带 Claude Code 的 tool_use id、工具名和参数); 正文、联网搜索
+    调用、stop_reason 与用量从会话记录读。会话记录里一条消息的各个块分行写入, 写入时机可能早于也
+    可能晚于工具结果: 某条消息的工具调用已经交出去以后才出现的行, 整条消息丢弃, 不重复交出。
+    一个 Run 里跨多次 reply 共用一个实例。
+    """
+
+    def __init__(self, model: str):
+        self.model = model
+        self._buf: dict = {}           # 消息 id → 还没交出去的块(正文 / server_tool_use)
+        self._order: list = []         # 消息出现的先后
+        self._done: set = set()        # 已交出或作废的消息 id
+        self._returned: set = set()    # 已交出去的 tool_use id
+        self._pending: list = []       # 本次收到、还没交出去的调用
+        self._usage_seen: set = set()
+        self.last_stop = None
+        self._new_usage()
+
+    def _new_usage(self) -> None:
+        self.usage = {"input_tokens": 0, "output_tokens": 0,
+                      "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+
+    @property
+    def has_calls(self) -> bool:
+        return bool(self._pending)
+
+    def call(self, tool_use_id: str, name: str, arguments: dict) -> None:
+        if tool_use_id in self._returned or any(c["id"] == tool_use_id for c in self._pending):
+            return
+        self._pending.append({"type": "tool_use", "id": tool_use_id, "name": name, "input": arguments or {}})
+
+    def row(self, row: dict) -> None:
+        """会话记录里的一行助手消息。"""
+        if row.get("type") != "assistant" or row.get("isSidechain") or row.get("isApiErrorMessage"):
+            return
+        m = row.get("message") or {}
+        mid = m.get("id") or ""
+        blocks = [b for b in m.get("content") or [] if isinstance(b, dict)]
+        for b in blocks:
+            if b.get("type") == "tool_use" and str(b.get("name", "")).startswith(PREFIX) \
+                    and b.get("id") in self._returned and mid not in self._done:
+                self._done.add(mid)
+                self._buf.pop(mid, None)
+        if mid in self._done:
+            return
+        if mid and mid not in self._usage_seen:
+            self._usage_seen.add(mid)
+            u = m.get("usage") or {}
+            for k in self.usage:
+                self.usage[k] += u.get(k) or 0
+        if m.get("stop_reason"):
+            self.last_stop = m["stop_reason"]
+        out = self._buf.setdefault(mid, [])
+        if mid not in self._order:
+            self._order.append(mid)
+        for b in blocks:
+            t = b.get("type")
+            if t == "text" and b.get("text"):
+                out.append({"type": "text", "text": b["text"]})
+            elif t == "tool_use" and b.get("name") in OWN_TOOLS:
+                out.append({"type": "server_tool_use", "id": b.get("id"), "name": OWN_TOOLS[b["name"]],
+                            "input": b.get("input") or {}})
+
+    def _drain(self, on_text=None) -> list:
+        content = []
+        for mid in self._order:
+            if mid in self._done:
+                continue
+            blocks = self._buf.pop(mid, [])
+            self._done.add(mid)
+            for b in blocks:
+                content.append(b)
+                if on_text and b["type"] == "text":
+                    on_text(b["text"])
+        self._order = [m for m in self._order if m not in self._done]
+        return content
+
+    def take_calls(self, on_text=None) -> dict:
+        """收齐的一批工具调用连同此前的正文交出去, stop_reason=tool_use。"""
+        content = self._drain(on_text)
+        calls = [{**c, "name": c["name"][len(PREFIX):] if c["name"].startswith(PREFIX) else c["name"]}
+                 for c in self._pending]
+        self._returned.update(c["id"] for c in self._pending)
+        self._pending = []
+        resp = self._response(content + calls, "tool_use")
+        return resp
+
+    def finish(self, on_text=None) -> dict:
+        """一轮答完: 交出剩下的正文。"""
+        content = self._drain(on_text)
+        stop = self.last_stop if self.last_stop and self.last_stop != "tool_use" else "end_turn"
+        return self._response(content, stop)
+
+    def _response(self, content: list, stop: str) -> dict:
+        resp = {"type": "message", "role": "assistant", "model": self.model, "content": content,
+                "stop_reason": stop, "usage": dict(self.usage)}
+        self._new_usage()
+        self.last_stop = None
+        return resp

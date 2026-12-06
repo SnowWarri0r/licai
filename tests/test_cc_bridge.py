@@ -79,7 +79,8 @@ def test_mcp_conversions():
         {"name": "calc", "description": "算", "input_schema": {"type": "object"}},
     ])
     assert web is True
-    assert tools == [{"name": "calc", "description": "算", "inputSchema": {"type": "object"}}]
+    assert tools == [{"name": "calc", "description": "算", "inputSchema": {"type": "object"},
+                      "annotations": {"readOnlyHint": True}}]
     res = convert.mcp_result({"type": "tool_result", "tool_use_id": "t", "is_error": True, "content": [
         {"type": "text", "text": "出错"},
         {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAA"}}]}, "用户补充: 再看看")
