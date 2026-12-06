@@ -28,6 +28,7 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
                              tz = null,      // 'America/New_York': 轴是美东时间, 成交时刻(北京时间)要先换算再对点
                              marks = [] }) { // 关键价位标注(minuteMarks.parseMarks 的结果): 价位线 / 观察区 / 关键点
   const wrapRef = useRef(null)
+  const prevCloseRef = useRef(0)   // 纵轴始终包含昨收: 一字板也能看出离昨收多远
   const chartRef = useRef(null)
   const priceRef = useRef(null)
   const avgRef = useRef(null)
@@ -251,9 +252,14 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
     const price = chart.addSeries(LineSeries, { color: UP, lineWidth: 2, priceLineVisible: false, lastValueVisible: true,
       // 纵轴把标注的价位也纳入, 价位线在当天高低之外时也看得见
       autoscaleInfoProvider: (orig) => {
-        const r = orig(), mr = marksPriceRange(marksRef.current)
-        if (!r || !mr) return r
-        return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, mr.min), maxValue: Math.max(r.priceRange.maxValue, mr.max) } }
+        const r = orig()
+        if (!r) return r
+        const mr = marksPriceRange(marksRef.current)
+        const pc = prevCloseRef.current
+        let lo = r.priceRange.minValue, hi = r.priceRange.maxValue
+        if (mr) { lo = Math.min(lo, mr.min); hi = Math.max(hi, mr.max) }
+        if (pc > 0) { lo = Math.min(lo, pc); hi = Math.max(hi, pc) }
+        return { ...r, priceRange: { minValue: lo, maxValue: hi } }
       } })
     const avg = chart.addSeries(LineSeries, { color: '#c8a876', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false })
     const vol = chart.addSeries(HistogramSeries, { priceScaleId: 'vol', priceLineVisible: false, lastValueVisible: false })
@@ -284,6 +290,7 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
     const pts = (points || []).filter(p => p && p.price > 0)
     if (pts.length < 2) { price.setData([]); avg.setData([]); vol.setData([]); rowsRef.current = []; return }
 
+    prevCloseRef.current = prevClose || 0
     let cumPV = 0, cumV = 0, prevPx = prevClose, lastUp = true
     const priceData = [], avgData = [], volData = [], rows = []
     pts.forEach((p, i) => {

@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useRef, useState, useEffect } from 'react'
 
 // 选股漏斗: 四列节点(范围 / 扫描 / 选择 / 计划), 节点高度与流向带宽度都按只数。
 // 点节点 → 上层列出这一格的票; 选中一只票 → 只高亮它走过的那条路。
@@ -8,9 +8,21 @@ const COLOR = {
   激进: 'var(--color-bear)', 低吸: 'var(--color-bull)', 波段: 'var(--color-info)',
   待选: 'var(--color-accent)', 已建计划: 'var(--color-bull)', 未建计划: 'var(--color-warn)',
 }
-const W = 760, H = 300, NODE_W = 12, GAP = 8, TOP = 22
+const H = 300, NODE_W = 12, GAP = 8, TOP = 22
+// 标签宽度估算(11.5px 字号: 中文约一个字号宽, 数字与字母约 0.6 个): 流出的带子从标签右边起画, 不穿过文字
+const textW = (t) => [...String(t)].reduce((w, ch) => w + (ch.charCodeAt(0) < 256 ? 6.9 : 11.5), 0)
 
 export default function PanoramaFunnel({ nodes, links, stocks, selectedNode, selectedCode, onNode }) {
+  // 宽度跟容器走、按 1:1 像素画: 占满整行时不会把字号和节点跟着等比放大
+  const boxRef = useRef(null)
+  const [W, setW] = useState(760)
+  useEffect(() => {
+    const el = boxRef.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setW(Math.max(560, Math.round(e.contentRect.width))))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const layout = useMemo(() => {
     const byCol = COLS.map(c => nodes.filter(n => n.col === c).sort((a, b) => b.count - a.count))
     const maxTotal = Math.max(1, ...byCol.map(ns => ns.reduce((s, n) => s + n.count, 0)))
@@ -22,7 +34,7 @@ export default function PanoramaFunnel({ nodes, links, stocks, selectedNode, sel
       let y = TOP
       ns.forEach(n => {
         const h = Math.max(3, n.count * k)
-        pos[n.id] = { x, y, h, out: y, in: y, n }
+        pos[n.id] = { x, y, h, out: y, in: y, n, lw: textW(`${n.name} ${n.count}`) }
         y += h + GAP
       })
     })
@@ -34,10 +46,10 @@ export default function PanoramaFunnel({ nodes, links, stocks, selectedNode, sel
       const w = Math.max(1, l.count * k)
       const y0 = s.out; s.out += w
       const y1 = t.in; t.in += w
-      return { ...l, x0: s.x + NODE_W, x1: t.x, y0, y1, w }
+      return { ...l, x0: s.x + NODE_W + 5 + s.lw + 6, x1: t.x, y0, y1, w }
     }).filter(Boolean)
     return { pos, bands, byCol }
-  }, [nodes, links])
+  }, [nodes, links, W])
 
   const path = selectedCode ? (stocks[selectedCode]?.path || []) : null
   const onPath = (id) => {
@@ -48,8 +60,9 @@ export default function PanoramaFunnel({ nodes, links, stocks, selectedNode, sel
   const nodeColor = (n) => COLOR[n.name] || 'var(--color-accent)'
 
   return (
-    <div className="rounded-lg border border-border bg-surface-2/30 px-2 pt-1 pb-2">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto select-none" role="img" aria-label="选股漏斗">
+    <div className="rounded-lg border border-border bg-surface-2/30 px-2 pt-1 pb-2 overflow-x-auto">
+      <div ref={boxRef} className="w-full" />
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block select-none" role="img" aria-label="选股漏斗">
         {COLS.map((c, i) => (
           <text key={c} x={8 + i * ((W - 8 - 170) / (COLS.length - 1))} y={13} fontSize="11" fill="var(--color-text-muted)">{c}</text>
         ))}
